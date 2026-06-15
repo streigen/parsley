@@ -16,8 +16,16 @@ import {
     LineBreakNode
 } from "./ast.js";
 
-export function parse(markdown: string): RootNode {
+import { ParserContext } from "./types.js";
+
+
+export function parse(rawText: string): RootNode {
     const root: RootNode = { type: "root", children: [] };
+    const context: ParserContext = { text: rawText, cursor: 0 };
+
+    while (context.cursor < context.text.length) {
+
+    }
 
     return root;
 }
