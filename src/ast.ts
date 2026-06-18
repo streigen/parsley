@@ -12,7 +12,8 @@ export type NodeType =
     | 'ordered_list'
     | 'unordered_list'
     | 'list_item'
-    | 'line_break';
+    | 'line_break'
+    | 'escape';
 
 export interface ASTNode {
     type: NodeType;
@@ -88,4 +89,9 @@ export interface ListItemNode extends ASTNode {
 
 export interface LineBreakNode extends ASTNode {
     type: 'line_break';
+}
+
+export interface EscapeNode extends ASTNode {
+    type: 'escape';
+    character: string;
 }
