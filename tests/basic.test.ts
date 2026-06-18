@@ -18,7 +18,7 @@ describe("Basic Marks", () => {
     });
 
     test("strikethrough", () => {
-        const ast = parse("~~hello~~");
+        const ast = parse("~hello~");
         expect(ast.children).toEqual([{ type: "strikethrough", children: [{ type: "text", value: "hello" }] }]);
     });
 
@@ -31,7 +31,7 @@ describe("Basic Marks", () => {
         const ast = parse("||hello||");
         expect(ast.children).toEqual([{ type: "spoiler", children: [{ type: "text", value: "hello" }] }]);
     });
-    
+
     test("escape", () => {
         const ast = parse("\\*hello");
         expect(ast.children).toEqual([
