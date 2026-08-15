@@ -9,8 +9,8 @@ pub enum Token<'a> {
     DoublePipe,         // ||
     
     // --- Code Tokens ---
-    TripleBacktick,     // ```
-    Backtick,           // `
+    CodeBlock { language: &'a str, code: &'a str },
+    InlineCode(&'a str),
 
     // --- Link Tokens ---
     LeftSquareBracket,  // [
@@ -29,6 +29,7 @@ pub enum Token<'a> {
     // 3. Ordered List :D
 
     // --- Special Characters ---
+    ParagraphBreak,         // \n\n+
     Newline,                // \n
     Whitespace,             // \s+
     
@@ -54,10 +55,15 @@ impl<'a> Lexer<'a> {
         let mut tokens = Vec::new();
         
         while !self.rest().is_empty() {
-            // Newline
+            // Newlines & Paragraph Breaks
             if self.rest().starts_with('\n') {
-                self.cursor+=1;
-                tokens.push(Token::Newline);
+                let newline_count = self.rest().bytes().take_while(|&b| b == b'\n').count();
+                self.cursor += newline_count;
+                if newline_count >= 2 {
+                    tokens.push(Token::ParagraphBreak);
+                } else {
+                    tokens.push(Token::Newline);
+                }
                 continue;
             }
 
@@ -85,12 +91,61 @@ impl<'a> Lexer<'a> {
                 }
             }
 
-            // Multi-Character delimiters first
+            // Escape Sequences
+            if self.rest().starts_with('\\') {
+                if self.rest().len() > 1 {
+                    let next_char = self.rest()[1..].chars().next().unwrap();
+                    // CommonMark only allows escaping ASCII punctuation characters.
+                    if next_char.is_ascii_punctuation() {
+                        let start = self.cursor + 1; // start AFTER the backslash
+                        self.cursor += 1 + next_char.len_utf8();
+                        tokens.push(Token::Text(&self.text[start..self.cursor]));
+                        continue;
+                    }
+                }
+            }
+
+            // Code Blocks (```)
             if self.rest().starts_with("```") {
                 self.cursor += 3;
-                tokens.push(Token::TripleBacktick);
+                let rest = self.rest();
+                let nl_idx = rest.find('\n').unwrap_or(rest.len());
+                let language = rest[..nl_idx].trim();
+                self.cursor += nl_idx;
+                
+                if self.cursor < self.text.len() && self.text[self.cursor..].starts_with('\n') {
+                    self.cursor += 1;
+                }
+                
+                let code_start = self.cursor;
+                if let Some(end_idx) = self.rest().find("```") {
+                    let code = &self.text[code_start..self.cursor + end_idx];
+                    self.cursor += end_idx + 3;
+                    tokens.push(Token::CodeBlock { language, code });
+                } else {
+                    let code = &self.text[code_start..];
+                    self.cursor = self.text.len();
+                    tokens.push(Token::CodeBlock { language, code });
+                }
                 continue;
             }
+
+            // Inline Code (`)
+            if self.rest().starts_with('`') {
+                let start = self.cursor;
+                self.cursor += 1;
+                if let Some(end_idx) = self.rest().find('`') {
+                    let code = &self.text[start + 1..self.cursor + end_idx];
+                    self.cursor += end_idx + 1;
+                    tokens.push(Token::InlineCode(code));
+                } else {
+                    self.cursor = start + 1;
+                    tokens.push(Token::Text("`"));
+                }
+                continue;
+            }
+
+            // Multi-Character delimiters first
 
             if self.rest().starts_with("**") {
                 self.cursor += 2;
@@ -122,7 +177,6 @@ impl<'a> Lexer<'a> {
             let token = match next_char {
                 '*'=>Some(Token::Star),
                 '_' => Some(Token::Underscore),
-                '`' => Some(Token::Backtick),
                 '[' => Some(Token::LeftSquareBracket),
                 ']' => Some(Token::RightSquareBracket),
                 '(' => Some(Token::LeftBracket),
@@ -152,6 +206,7 @@ impl<'a> Lexer<'a> {
                 '\n' 
                 | ' '
                 | '\t'
+                | '\\'
                 | '*' 
                 | '_' 
                 | '`' 

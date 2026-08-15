@@ -14,15 +14,18 @@
       {
         devShells.default = pkgs.mkShell {
           buildInputs = with pkgs; [
-            nodejs_22
-            bun
+            cargo
+            rustc
+            rustfmt
+            rust-analyzer
+            clippy
             git
           ];
 
           shellHook = ''
             echo "Parsley Dev Environment Loaded!"
-            echo "Node.js: $(node --version)"
-            echo "Bun:    $(bun --version)"
+            echo "Cargo: $(cargo --version)"
+            echo "Rustc: $(rustc --version)"
           '';
         };
       });
