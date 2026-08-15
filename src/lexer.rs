@@ -185,7 +185,7 @@ impl<'a> Lexer<'a> {
                 '>' => Some(Token::GreaterThan),
                 '-' => Some(Token::Dash),
                 _   => None,    
-            }
+            };
 
             if let Some(t) = token {
                 self.cursor+=1;

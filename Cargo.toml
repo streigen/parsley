@@ -1,0 +1,8 @@
+[package]
+name = "parsley"
+version = "0.1.0"
+edition = "2021"
+authors = ["rayyan-parkar"]
+description = "An AST-based Markdown parser library for Matrix"
+
+[dependencies]
