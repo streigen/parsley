@@ -16,11 +16,13 @@ enum HtmlToken<'a> {
 
 fn extract_attr<'a>(attrs: &'a str, name: &str) -> Option<&'a str> {
     let mut current = attrs;
-    let search = format!("{}=", name);
     
-    while let Some(start) = current.find(&search) {
-        if start == 0 || current.as_bytes()[start - 1].is_ascii_whitespace() {
-            let val_start_idx = start + search.len();
+    while let Some(start) = current.find(name) {
+        let after_name = start + name.len();
+        if (start == 0 || current.as_bytes()[start - 1].is_ascii_whitespace()) 
+            && current[after_name..].starts_with('=') 
+        {
+            let val_start_idx = after_name + 1;
             let remainder = &current[val_start_idx..];
             if remainder.starts_with('"') {
                 if let Some(end) = remainder[1..].find('"') {
@@ -32,7 +34,7 @@ fn extract_attr<'a>(attrs: &'a str, name: &str) -> Option<&'a str> {
                 }
             }
         }
-        current = &current[start + search.len()..];
+        current = &current[start + name.len()..];
     }
     None
 }
@@ -89,7 +91,7 @@ fn tokenize_html(mut input: &str) -> Vec<HtmlToken> {
 }
 
 fn unescape_html(s: &str) -> String {
-    s.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").replace("&quot;", "\"")
+    s.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").replace("&quot;", "\"").replace("&#x27;", "'")
 }
 
 pub struct HtmlParser<'a> {

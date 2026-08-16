@@ -399,7 +399,9 @@ impl<'a> Parser<'a> {
                     if matches!(token, Token::ParagraphBreak | Token::Newline) {
                         break;
                     }
-                    quote_tokens.push(self.consume().unwrap().clone());
+                    if let Some(t) = self.consume() {
+                        quote_tokens.push(t);
+                    }
                 }
 
                 let mut inner_parser = Parser::new(quote_tokens);
@@ -427,7 +429,9 @@ impl<'a> Parser<'a> {
                     if matches!(token, Token::ParagraphBreak | Token::Newline) {
                         break;
                     }
-                    item_tokens.push(self.consume().unwrap().clone());
+                    if let Some(t) = self.consume() {
+                        item_tokens.push(t);
+                    }
                 }
 
                 let mut inner_parser = Parser::new(item_tokens);
@@ -457,7 +461,9 @@ impl<'a> Parser<'a> {
                     }
                     break;
                 }
-                block_tokens.push(self.consume().unwrap());
+                if let Some(t) = self.consume() {
+                    block_tokens.push(t);
+                }
             }
 
             if block_tokens.is_empty() {
@@ -546,7 +552,11 @@ impl<'a> Parser<'a> {
                 Token::GreaterThan => stack.push(ParseItem::Inline(Inline::Text(">".to_string()))),
                 Token::OrderedListMarker(digits) => stack.push(ParseItem::Inline(Inline::Text(digits.to_string()))),
                 Token::LeftSquareBracket => {
-                    stack.push(ParseItem::OpenDelim(DelimiterType::LinkOpen, "[".to_string()));
+                    if stack.iter().any(|item| matches!(item, ParseItem::OpenDelim(DelimiterType::LinkOpen, _))) {
+                        stack.push(ParseItem::Inline(Inline::Text("[".to_string())));
+                    } else {
+                        stack.push(ParseItem::OpenDelim(DelimiterType::LinkOpen, "[".to_string()));
+                    }
                 }
                 Token::RightSquareBracket => {
                     if let Some(pos) = stack.iter().rposition(|item| matches!(item, ParseItem::OpenDelim(DelimiterType::LinkOpen, _))) {
