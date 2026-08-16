@@ -1,4 +1,4 @@
-use crate::parser::{Block, Document, ListItem, Inline};
+use crate::parser::{Block, Document, Inline, ListItem};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum HtmlToken<'a> {
@@ -16,11 +16,11 @@ enum HtmlToken<'a> {
 
 fn extract_attr<'a>(attrs: &'a str, name: &str) -> Option<&'a str> {
     let mut current = attrs;
-    
+
     while let Some(start) = current.find(name) {
         let after_name = start + name.len();
-        if (start == 0 || current.as_bytes()[start - 1].is_ascii_whitespace()) 
-            && current[after_name..].starts_with('=') 
+        if (start == 0 || current.as_bytes()[start - 1].is_ascii_whitespace())
+            && current[after_name..].starts_with('=')
         {
             let val_start_idx = after_name + 1;
             let remainder = &current[val_start_idx..];
@@ -50,7 +50,7 @@ fn tokenize_html(mut input: &str) -> Vec<HtmlToken> {
                     break;
                 }
             };
-            
+
             if input.starts_with("</") {
                 if end < 2 {
                     tokens.push(HtmlToken::Text(input));
@@ -58,7 +58,11 @@ fn tokenize_html(mut input: &str) -> Vec<HtmlToken> {
                 }
                 let name = input[2..end].trim();
                 tokens.push(HtmlToken::CloseTag { name });
-                input = if end + 1 < input.len() { &input[end + 1..] } else { "" };
+                input = if end + 1 < input.len() {
+                    &input[end + 1..]
+                } else {
+                    ""
+                };
             } else {
                 if end < 1 {
                     tokens.push(HtmlToken::Text(input));
@@ -68,18 +72,27 @@ fn tokenize_html(mut input: &str) -> Vec<HtmlToken> {
                 if tag_content.ends_with('/') {
                     tag_content = &tag_content[..tag_content.len() - 1];
                 }
-                
+
                 let mut parts = tag_content.splitn(2, |c: char| c.is_whitespace());
                 let name = parts.next().unwrap_or("").trim();
                 let attrs_str = parts.next().unwrap_or("");
-                
+
                 let href = extract_attr(attrs_str, "href");
                 let class = extract_attr(attrs_str, "class");
                 let is_spoiler = attrs_str.contains("data-mx-spoiler");
-                
-                tokens.push(HtmlToken::OpenTag { name, href, class, is_spoiler });
-                
-                input = if end + 1 < input.len() { &input[end + 1..] } else { "" };
+
+                tokens.push(HtmlToken::OpenTag {
+                    name,
+                    href,
+                    class,
+                    is_spoiler,
+                });
+
+                input = if end + 1 < input.len() {
+                    &input[end + 1..]
+                } else {
+                    ""
+                };
             }
         } else {
             let end = input.find('<').unwrap_or(input.len());
@@ -91,7 +104,11 @@ fn tokenize_html(mut input: &str) -> Vec<HtmlToken> {
 }
 
 fn unescape_html(s: &str) -> String {
-    s.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&").replace("&quot;", "\"").replace("&#x27;", "'")
+    s.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&amp;", "&")
+        .replace("&quot;", "\"")
+        .replace("&#x27;", "'")
 }
 
 pub struct HtmlParser<'a> {
@@ -118,7 +135,9 @@ impl<'a> HtmlParser<'a> {
     }
 
     pub fn parse(&mut self) -> Document {
-        Document { blocks: self.parse_blocks(None) }
+        Document {
+            blocks: self.parse_blocks(None),
+        }
     }
 
     fn parse_blocks(&mut self, stop_at_close: Option<&str>) -> Vec<Block> {
@@ -133,11 +152,17 @@ impl<'a> HtmlParser<'a> {
                     }
                     self.consume();
                 }
-                HtmlToken::OpenTag { name, href: _, class: _, is_spoiler: _ } => {
+                HtmlToken::OpenTag {
+                    name,
+                    href: _,
+                    class: _,
+                    is_spoiler: _,
+                } => {
                     let name = *name;
-                    
+
                     match name {
-                        "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "ul" | "ol" | "pre" => {
+                        "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "ul"
+                        | "ol" | "pre" => {
                             if !current_inlines.is_empty() {
                                 blocks.push(Block::Paragraph(std::mem::take(&mut current_inlines)));
                             }
@@ -163,8 +188,15 @@ impl<'a> HtmlParser<'a> {
                             let mut language = String::new();
                             while let Some(t) = self.peek() {
                                 match t {
-                                    HtmlToken::CloseTag { name: "pre" } => { self.consume(); break; }
-                                    HtmlToken::OpenTag { name: "code", class: inner_class, .. } => {
+                                    HtmlToken::CloseTag { name: "pre" } => {
+                                        self.consume();
+                                        break;
+                                    }
+                                    HtmlToken::OpenTag {
+                                        name: "code",
+                                        class: inner_class,
+                                        ..
+                                    } => {
                                         if let Some(c) = inner_class {
                                             if c.starts_with("language-") {
                                                 language = c["language-".len()..].to_string();
@@ -176,7 +208,9 @@ impl<'a> HtmlParser<'a> {
                                         code.push_str(&unescape_html(txt));
                                         self.consume();
                                     }
-                                    _ => { self.consume(); }
+                                    _ => {
+                                        self.consume();
+                                    }
                                 }
                             }
                             blocks.push(Block::CodeBlock { language, code });
@@ -193,9 +227,14 @@ impl<'a> HtmlParser<'a> {
                             blocks.push(Block::List(is_ordered, items));
                         }
                         _ => {
-
                             let inline_token = self.consume().unwrap().clone();
-                            if let HtmlToken::OpenTag { name, href, is_spoiler, .. } = inline_token {
+                            if let HtmlToken::OpenTag {
+                                name,
+                                href,
+                                is_spoiler,
+                                ..
+                            } = inline_token
+                            {
                                 if name == "br" {
                                     current_inlines.push(Inline::Text("\n".to_string()));
                                 } else {
@@ -203,7 +242,9 @@ impl<'a> HtmlParser<'a> {
                                     match name {
                                         "b" | "strong" => current_inlines.push(Inline::Bold(inner)),
                                         "i" | "em" => current_inlines.push(Inline::Italic(inner)),
-                                        "del" | "s" | "strike" => current_inlines.push(Inline::Strikethrough(inner)),
+                                        "del" | "s" | "strike" => {
+                                            current_inlines.push(Inline::Strikethrough(inner))
+                                        }
                                         "code" => {
                                             let mut code_str = String::new();
                                             for i in inner {
@@ -213,8 +254,13 @@ impl<'a> HtmlParser<'a> {
                                             }
                                             current_inlines.push(Inline::Code(code_str));
                                         }
-                                        "a" => current_inlines.push(Inline::Link { url: href.unwrap_or("").to_string(), content: inner }),
-                                        "span" if is_spoiler => current_inlines.push(Inline::Spoiler(inner)),
+                                        "a" => current_inlines.push(Inline::Link {
+                                            url: href.unwrap_or("").to_string(),
+                                            content: inner,
+                                        }),
+                                        "span" if is_spoiler => {
+                                            current_inlines.push(Inline::Spoiler(inner))
+                                        }
                                         _ => current_inlines.extend(inner),
                                     }
                                 }
@@ -259,19 +305,24 @@ impl<'a> HtmlParser<'a> {
                     }
                     self.consume();
                 }
-                HtmlToken::OpenTag { name, href, is_spoiler, .. } => {
+                HtmlToken::OpenTag {
+                    name,
+                    href,
+                    is_spoiler,
+                    ..
+                } => {
                     let name = *name;
                     let href = *href;
                     let is_spoiler = *is_spoiler;
                     self.consume();
-                    
+
                     if name == "br" {
                         inlines.push(Inline::Text("\n".to_string()));
                         continue;
                     }
-                    
+
                     let inner = self.parse_inline_until_close(name);
-                    
+
                     match name {
                         "b" | "strong" => inlines.push(Inline::Bold(inner)),
                         "i" | "em" => inlines.push(Inline::Italic(inner)),
@@ -285,18 +336,23 @@ impl<'a> HtmlParser<'a> {
                             }
                             inlines.push(Inline::Code(code_str));
                         }
-                        "a" => inlines.push(Inline::Link { url: href.unwrap_or("").to_string(), content: inner }),
+                        "a" => inlines.push(Inline::Link {
+                            url: href.unwrap_or("").to_string(),
+                            content: inner,
+                        }),
                         "span" if is_spoiler => inlines.push(Inline::Spoiler(inner)),
                         _ => inlines.extend(inner),
                     }
                 }
             }
         }
-        
+
         let mut merged: Vec<Inline> = Vec::new();
         for inline in inlines {
             if let Inline::Text(ref t) = inline {
-                if t.is_empty() { continue; }
+                if t.is_empty() {
+                    continue;
+                }
                 if let Some(Inline::Text(last_t)) = merged.last_mut() {
                     last_t.push_str(t);
                     continue;
@@ -318,9 +374,14 @@ impl<'a> HtmlParser<'a> {
                 HtmlToken::OpenTag { name: "li", .. } => {
                     self.consume();
                     let inner_blocks = self.parse_blocks(Some("li"));
-                    items.push(ListItem { indent: 0, blocks: inner_blocks });
+                    items.push(ListItem {
+                        indent: 0,
+                        blocks: inner_blocks,
+                    });
                 }
-                _ => { self.consume(); }
+                _ => {
+                    self.consume();
+                }
             }
         }
         items

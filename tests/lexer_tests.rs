@@ -11,12 +11,7 @@ fn empty_input() {
 
 #[test]
 fn plain_text() {
-    assert_eq!(
-        lex("hello"),
-        vec![
-            Token::Text("hello"),
-        ]
-    );
+    assert_eq!(lex("hello"), vec![Token::Text("hello"),]);
 }
 
 #[test]
@@ -89,11 +84,7 @@ fn spaces_and_tabs_are_one_whitespace_token() {
 fn single_newline() {
     assert_eq!(
         lex("hello\nworld"),
-        vec![
-            Token::Text("hello"),
-            Token::Newline,
-            Token::Text("world"),
-        ]
+        vec![Token::Text("hello"), Token::Newline, Token::Text("world"),]
     );
 }
 
@@ -125,10 +116,7 @@ fn many_newlines_are_one_paragraph_break() {
 fn leading_paragraph_break() {
     assert_eq!(
         lex("\n\nhello"),
-        vec![
-            Token::ParagraphBreak,
-            Token::Text("hello"),
-        ]
+        vec![Token::ParagraphBreak, Token::Text("hello"),]
     );
 }
 
@@ -136,10 +124,7 @@ fn leading_paragraph_break() {
 fn trailing_paragraph_break() {
     assert_eq!(
         lex("hello\n\n"),
-        vec![
-            Token::Text("hello"),
-            Token::ParagraphBreak,
-        ]
+        vec![Token::Text("hello"), Token::ParagraphBreak,]
     );
 }
 
@@ -165,11 +150,7 @@ fn newline_between_whitespace() {
 fn single_star() {
     assert_eq!(
         lex("*hello*"),
-        vec![
-            Token::Star,
-            Token::Text("hello"),
-            Token::Star,
-        ]
+        vec![Token::Star, Token::Text("hello"), Token::Star,]
     );
 }
 
@@ -177,11 +158,7 @@ fn single_star() {
 fn double_star() {
     assert_eq!(
         lex("**hello**"),
-        vec![
-            Token::DoubleStar,
-            Token::Text("hello"),
-            Token::DoubleStar,
-        ]
+        vec![Token::DoubleStar, Token::Text("hello"), Token::DoubleStar,]
     );
 }
 
@@ -189,34 +166,20 @@ fn double_star() {
 fn triple_star() {
     assert_eq!(
         lex("***hello***"),
-        vec![
-            Token::TripleStar,
-            Token::Text("hello"),
-            Token::TripleStar,
-        ]
+        vec![Token::TripleStar, Token::Text("hello"), Token::TripleStar,]
     );
 }
 
 #[test]
 fn four_stars() {
-    assert_eq!(
-        lex("****"),
-        vec![
-            Token::TripleStar,
-            Token::Star,
-        ]
-    );
+    assert_eq!(lex("****"), vec![Token::TripleStar, Token::Star,]);
 }
 
 #[test]
 fn underscores() {
     assert_eq!(
         lex("_hello_"),
-        vec![
-            Token::Underscore,
-            Token::Text("hello"),
-            Token::Underscore,
-        ]
+        vec![Token::Underscore, Token::Text("hello"), Token::Underscore,]
     );
 }
 
@@ -236,11 +199,7 @@ fn double_underscores() {
 fn tildes() {
     assert_eq!(
         lex("~~hello~~"),
-        vec![
-            Token::DoubleTilde,
-            Token::Text("hello"),
-            Token::DoubleTilde,
-        ]
+        vec![Token::DoubleTilde, Token::Text("hello"), Token::DoubleTilde,]
     );
 }
 
@@ -248,11 +207,7 @@ fn tildes() {
 fn pipes() {
     assert_eq!(
         lex("||secret||"),
-        vec![
-            Token::DoublePipe,
-            Token::Text("secret"),
-            Token::DoublePipe,
-        ]
+        vec![Token::DoublePipe, Token::Text("secret"), Token::DoublePipe,]
     );
 }
 
@@ -447,11 +402,7 @@ fn ordered_list_marker_should_not_appear_in_normal_prose() {
 fn escaped_star_becomes_literal_text() {
     assert_eq!(
         lex(r"\*hello\*"),
-        vec![
-            Token::Text("*"),
-            Token::Text("hello"),
-            Token::Text("*"),
-        ]
+        vec![Token::Text("*"), Token::Text("hello"), Token::Text("*"),]
     );
 }
 
@@ -487,33 +438,19 @@ fn escaped_markdown_characters_are_not_delimiters() {
 
 #[test]
 fn escaped_backslash_is_literal_backslash() {
-    assert_eq!(
-        lex(r"\\"),
-        vec![
-            Token::Text("\\"),
-        ]
-    );
+    assert_eq!(lex(r"\\"), vec![Token::Text("\\"),]);
 }
 
 #[test]
 fn escaped_backslash_does_not_escape_following_star() {
-    assert_eq!(
-        lex(r"\\*"),
-        vec![
-            Token::Text("\\"),
-            Token::Star,
-        ]
-    );
+    assert_eq!(lex(r"\\*"), vec![Token::Text("\\"), Token::Star,]);
 }
 
 #[test]
 fn single_backslash_before_non_punctuation_is_literal() {
     assert_eq!(
         lex(r"\hello"),
-        vec![
-            Token::Text("\\"),
-            Token::Text("hello"),
-        ]
+        vec![Token::Text("\\"), Token::Text("hello"),]
     );
 }
 
@@ -531,13 +468,7 @@ fn backslash_before_space_is_literal_backslash() {
 
 #[test]
 fn backslash_before_unicode_is_literal_backslash() {
-    assert_eq!(
-        lex(r"\😀"),
-        vec![
-            Token::Text("\\"),
-            Token::Text("😀"),
-        ]
-    );
+    assert_eq!(lex(r"\😀"), vec![Token::Text("\\"), Token::Text("😀"),]);
 }
 
 #[test]
@@ -548,7 +479,9 @@ fn every_ascii_punctuation_can_be_escaped() {
 
     // There should be no Markdown delimiter tokens produced by any of these.
     assert!(
-        tokens.iter().all(|token| matches!(token, Token::Text(_) | Token::Whitespace(_))),
+        tokens
+            .iter()
+            .all(|token| matches!(token, Token::Text(_) | Token::Whitespace(_))),
         "escaped punctuation produced syntax tokens: {tokens:?}"
     );
 }
@@ -571,21 +504,14 @@ fn inline_code() {
 
 #[test]
 fn empty_inline_code() {
-    assert_eq!(
-        lex("``"),
-        vec![
-            Token::InlineCode(""),
-        ]
-    );
+    assert_eq!(lex("``"), vec![Token::InlineCode(""),]);
 }
 
 #[test]
 fn inline_code_can_contain_markdown_characters() {
     assert_eq!(
         lex("`**not bold** [not a link]`"),
-        vec![
-            Token::InlineCode("**not bold** [not a link]"),
-        ]
+        vec![Token::InlineCode("**not bold** [not a link]"),]
     );
 }
 
@@ -606,9 +532,7 @@ fn unclosed_inline_code_becomes_literal_backtick() {
 fn inline_code_preserves_unicode() {
     assert_eq!(
         lex("`héllo 世界 😀`"),
-        vec![
-            Token::InlineCode("héllo 世界 😀"),
-        ]
+        vec![Token::InlineCode("héllo 世界 😀"),]
     );
 }
 
@@ -616,9 +540,7 @@ fn inline_code_preserves_unicode() {
 fn inline_code_preserves_backslashes() {
     assert_eq!(
         lex(r"`\*not escaped inside code`"),
-        vec![
-            Token::InlineCode(r"\*not escaped inside code"),
-        ]
+        vec![Token::InlineCode(r"\*not escaped inside code"),]
     );
 }
 
@@ -630,12 +552,10 @@ fn inline_code_preserves_backslashes() {
 fn fenced_code_block_without_language() {
     assert_eq!(
         lex("```\nhello\n```"),
-        vec![
-            Token::CodeBlock {
-                language: "",
-                code: "hello\n",
-            },
-        ]
+        vec![Token::CodeBlock {
+            language: "",
+            code: "hello\n",
+        },]
     );
 }
 
@@ -643,12 +563,10 @@ fn fenced_code_block_without_language() {
 fn fenced_code_block_with_language() {
     assert_eq!(
         lex("```rust\nfn main() {}\n```"),
-        vec![
-            Token::CodeBlock {
-                language: "rust",
-                code: "fn main() {}\n",
-            },
-        ]
+        vec![Token::CodeBlock {
+            language: "rust",
+            code: "fn main() {}\n",
+        },]
     );
 }
 
@@ -656,12 +574,10 @@ fn fenced_code_block_with_language() {
 fn fenced_code_block_with_language_and_spaces() {
     assert_eq!(
         lex("```  rust  \nfn main() {}\n```"),
-        vec![
-            Token::CodeBlock {
-                language: "rust",
-                code: "fn main() {}\n",
-            },
-        ]
+        vec![Token::CodeBlock {
+            language: "rust",
+            code: "fn main() {}\n",
+        },]
     );
 }
 
@@ -669,12 +585,10 @@ fn fenced_code_block_with_language_and_spaces() {
 fn fenced_code_block_can_contain_markdown() {
     assert_eq!(
         lex("```text\n**bold**\n[link](url)\n# heading\n```"),
-        vec![
-            Token::CodeBlock {
-                language: "text",
-                code: "**bold**\n[link](url)\n# heading\n",
-            },
-        ]
+        vec![Token::CodeBlock {
+            language: "text",
+            code: "**bold**\n[link](url)\n# heading\n",
+        },]
     );
 }
 
@@ -682,12 +596,10 @@ fn fenced_code_block_can_contain_markdown() {
 fn unclosed_code_block_consumes_rest_of_input() {
     assert_eq!(
         lex("```rust\nfn main() {}"),
-        vec![
-            Token::CodeBlock {
-                language: "rust",
-                code: "fn main() {}",
-            },
-        ]
+        vec![Token::CodeBlock {
+            language: "rust",
+            code: "fn main() {}",
+        },]
     );
 }
 
@@ -709,12 +621,10 @@ fn code_block_followed_by_text() {
 fn code_block_is_not_tokenized_internally() {
     assert_eq!(
         lex("```\n**bold** [link] `code`\n```"),
-        vec![
-            Token::CodeBlock {
-                language: "",
-                code: "**bold** [link] `code`\n",
-            },
-        ]
+        vec![Token::CodeBlock {
+            language: "",
+            code: "**bold** [link] `code`\n",
+        },]
     );
 }
 
@@ -758,11 +668,7 @@ fn mixed_delimiters() {
 fn single_pipe_is_text() {
     assert_eq!(
         lex("a|b"),
-        vec![
-            Token::Text("a"),
-            Token::Text("|"),
-            Token::Text("b"),
-        ]
+        vec![Token::Text("a"), Token::Text("|"), Token::Text("b"),]
     );
 }
 
@@ -770,11 +676,7 @@ fn single_pipe_is_text() {
 fn single_tilde_is_text() {
     assert_eq!(
         lex("a~b"),
-        vec![
-            Token::Text("a"),
-            Token::Text("~"),
-            Token::Text("b"),
-        ]
+        vec![Token::Text("a"), Token::Text("~"), Token::Text("b"),]
     );
 }
 
@@ -801,11 +703,7 @@ fn unicode_before_special_character() {
 fn unicode_after_special_character() {
     assert_eq!(
         lex("*😀*"),
-        vec![
-            Token::Star,
-            Token::Text("😀"),
-            Token::Star,
-        ]
+        vec![Token::Star, Token::Text("😀"), Token::Star,]
     );
 }
 
@@ -843,17 +741,9 @@ fn unicode_around_code() {
 fn tokenize_is_one_shot() {
     let mut lexer = Lexer::new("hello");
 
-    assert_eq!(
-        lexer.tokenize(),
-        vec![
-            Token::Text("hello"),
-        ]
-    );
+    assert_eq!(lexer.tokenize(), vec![Token::Text("hello"),]);
 
-    assert_eq!(
-        lexer.tokenize(),
-        vec![]
-    );
+    assert_eq!(lexer.tokenize(), vec![]);
 }
 
 // -----------------------------------------------------------------------------
@@ -863,16 +753,14 @@ fn tokenize_is_one_shot() {
 #[test]
 fn realistic_chat_message() {
     assert_eq!(
-        lex(
-            "Hey **Alice**!\n\n\
+        lex("Hey **Alice**!\n\n\
              Here's the code:\n\
              ```rust\n\
              fn main() {\n\
                  println!(\"hello\");\n\
              }\n\
              ```\n\n\
-             Check [the docs](https://example.com) and ~~ignore~~ this."
-        ),
+             Check [the docs](https://example.com) and ~~ignore~~ this."),
         vec![
             Token::Text("Hey"),
             Token::Whitespace(" "),

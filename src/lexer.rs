@@ -1,15 +1,15 @@
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum Token<'a> {
     // --- Inline Tokens ---
-    TripleStar,         // ***
-    DoubleStar,         // **
-    Star,               // *
-    TripleUnderscore,   // ___
-    DoubleUnderscore,   // __
-    Underscore,         // _
-    DoubleTilde,        // ~~
-    DoublePipe,         // ||
-    
+    TripleStar,       // ***
+    DoubleStar,       // **
+    Star,             // *
+    TripleUnderscore, // ___
+    DoubleUnderscore, // __
+    Underscore,       // _
+    DoubleTilde,      // ~~
+    DoublePipe,       // ||
+
     // --- Code Tokens ---
     CodeBlock { language: &'a str, code: &'a str },
     InlineCode(&'a str),
@@ -21,22 +21,22 @@ pub enum Token<'a> {
     RightBracket,       // )
 
     // --- Block Tokens ---
-    Hash,                   // #
-    GreaterThan,            // >
-    Dash,                   // -
-    
-    OrderedListMarker(&'a str),      
+    Hash,        // #
+    GreaterThan, // >
+    Dash,        // -
+
+    OrderedListMarker(&'a str),
     // 1. This
     // 2. Is an
     // 3. Ordered List :D
 
     // --- Special Characters ---
-    ParagraphBreak,         // \n\n+
-    Newline,                // \n
-    Whitespace(&'a str),    // \s+
-    
+    ParagraphBreak,      // \n\n+
+    Newline,             // \n
+    Whitespace(&'a str), // \s+
+
     // --- Raw Text ---
-    Text(&'a str),          // abcdeghijklmnopqrstuvwxyz... to be continued
+    Text(&'a str), // abcdeghijklmnopqrstuvwxyz... to be continued
 }
 
 impl<'a> Token<'a> {
@@ -75,22 +75,24 @@ pub struct Lexer<'a> {
 
 impl<'a> Lexer<'a> {
     pub fn new(text: &'a str) -> Self {
-        Self { text, cursor: 0}
+        Self { text, cursor: 0 }
     }
 
     fn is_start_of_line(&self) -> bool {
         let before = &self.text[..self.cursor];
         let last_newline = before.rfind('\n').map(|i| i + 1).unwrap_or(0);
-        before[last_newline..].chars().all(|c| c == ' ' || c == '\t')
+        before[last_newline..]
+            .chars()
+            .all(|c| c == ' ' || c == '\t')
     }
 
     fn rest(&self) -> &'a str {
         &self.text[self.cursor..]
     }
 
-    pub fn tokenize(&mut self)-> Vec<Token<'a>> {
+    pub fn tokenize(&mut self) -> Vec<Token<'a>> {
         let mut tokens = Vec::new();
-        
+
         while !self.rest().is_empty() {
             // Newlines & Paragraph Breaks
             if self.rest().starts_with('\n') {
@@ -105,9 +107,15 @@ impl<'a> Lexer<'a> {
             }
 
             // Whitespace
-            let ws_len = self.rest().bytes().take_while(|&b| b == b' ' || b == b'\t').count();
+            let ws_len = self
+                .rest()
+                .bytes()
+                .take_while(|&b| b == b' ' || b == b'\t')
+                .count();
             if ws_len > 0 {
-                tokens.push(Token::Whitespace(&self.text[self.cursor .. self.cursor + ws_len]));
+                tokens.push(Token::Whitespace(
+                    &self.text[self.cursor..self.cursor + ws_len],
+                ));
                 self.cursor += ws_len;
                 continue;
             }
@@ -115,11 +123,14 @@ impl<'a> Lexer<'a> {
             // Ordered List Marker (e.g. "1.", "123.")
             let rest = self.rest();
             let digits_len = rest.bytes().take_while(|b| b.is_ascii_digit()).count();
-            if digits_len > 0 && rest.as_bytes().get(digits_len) == Some(&b'.') && self.is_start_of_line() {
+            if digits_len > 0
+                && rest.as_bytes().get(digits_len) == Some(&b'.')
+                && self.is_start_of_line()
+            {
                 // Check if the char *after* the dot is a space or tab
                 let after_dot_idx = digits_len + 1;
                 let after_dot_byte = rest.as_bytes().get(after_dot_idx);
-                
+
                 if after_dot_byte == Some(&b' ') || after_dot_byte == Some(&b'\t') {
                     let start = self.cursor;
                     self.cursor += after_dot_idx; // Consume digits AND the dot (we leave the space for the whitespace token)
@@ -149,11 +160,11 @@ impl<'a> Lexer<'a> {
                 let nl_idx = rest.find('\n').unwrap_or(rest.len());
                 let language = rest[..nl_idx].trim();
                 self.cursor += nl_idx;
-                
+
                 if self.cursor < self.text.len() && self.text[self.cursor..].starts_with('\n') {
                     self.cursor += 1;
                 }
-                
+
                 let code_start = self.cursor;
                 if let Some(end_idx) = self.rest().find("```") {
                     let code = &self.text[code_start..self.cursor + end_idx];
@@ -223,7 +234,7 @@ impl<'a> Lexer<'a> {
             let next_char = self.rest().chars().next().unwrap();
 
             let token = match next_char {
-                '*'=>Some(Token::Star),
+                '*' => Some(Token::Star),
                 '_' => Some(Token::Underscore),
                 '[' => Some(Token::LeftSquareBracket),
                 ']' => Some(Token::RightSquareBracket),
@@ -232,11 +243,11 @@ impl<'a> Lexer<'a> {
                 '#' => Some(Token::Hash),
                 '>' => Some(Token::GreaterThan),
                 '-' => Some(Token::Dash),
-                _   => None,    
+                _ => None,
             };
 
             if let Some(t) = token {
-                self.cursor+=1;
+                self.cursor += 1;
                 tokens.push(t);
                 continue;
             }
@@ -249,30 +260,38 @@ impl<'a> Lexer<'a> {
             // 3. Should be much faster since `find` uses optimized instructions under the hood.
             let start = self.cursor;
             let rest = self.rest();
-            
-            let text_len = rest.find(|c| matches!(c, 
-                '\n' 
-                | ' '
-                | '\t'
-                | '\\'
-                | '*' 
-                | '_' 
-                | '`' 
-                | '[' 
-                | ']' 
-                | '(' 
-                | ')' 
-                | '#' 
-                | '>' 
-                | '-' 
-                | '|' 
-                | '~'
-            )).unwrap_or(rest.len());
 
-            // If text_len is 0, it means we hit a character like a single `|` or `~` 
+            let text_len = rest
+                .find(|c| {
+                    matches!(
+                        c,
+                        '\n' | ' '
+                            | '\t'
+                            | '\\'
+                            | '*'
+                            | '_'
+                            | '`'
+                            | '['
+                            | ']'
+                            | '('
+                            | ')'
+                            | '#'
+                            | '>'
+                            | '-'
+                            | '|'
+                            | '~'
+                    )
+                })
+                .unwrap_or(rest.len());
+
+            // If text_len is 0, it means we hit a character like a single `|` or `~`
             // which didn't match the multi-char checks and wasn't in our single-char match.
             // We consume at least 1 character to avoid an infinite loop.
-            let consume = if text_len == 0 { next_char.len_utf8() } else { text_len };
+            let consume = if text_len == 0 {
+                next_char.len_utf8()
+            } else {
+                text_len
+            };
 
             self.cursor += consume;
             tokens.push(Token::Text(&self.text[start..self.cursor]));
