@@ -1,5 +1,4 @@
 use crate::html::HtmlParser;
-use crate::lexer::Token;
 use crate::parser::Parser;
 
 #[derive(Debug, PartialEq, Clone, Eq)]

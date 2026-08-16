@@ -42,7 +42,7 @@ fn extract_attr<'a>(attrs: &'a str, name: &str) -> Option<&'a str> {
     None
 }
 
-fn tokenize_html(mut input: &str) -> Vec<HtmlToken> {
+fn tokenize_html(mut input: &str) -> Vec<HtmlToken<'_>> {
     let mut tokens = Vec::new();
     while !input.is_empty() {
         if input.starts_with('<') {

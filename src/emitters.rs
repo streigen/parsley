@@ -1,4 +1,4 @@
-use crate::ast::{Block, Document, Inline, ListItem};
+use crate::ast::{Block, Document, Inline};
 
 pub fn escape_html(s: &str) -> String {
     s.replace("&", "&amp;")
