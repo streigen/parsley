@@ -1,8 +1,10 @@
 #[derive(Debug, PartialEq, Eq, Clone)]
 pub enum Token<'a> {
     // --- Inline Tokens ---
+    TripleStar,         // ***
     DoubleStar,         // **
     Star,               // *
+    TripleUnderscore,   // ___
     DoubleUnderscore,   // __
     Underscore,         // _
     DoubleTilde,        // ~~
@@ -31,10 +33,39 @@ pub enum Token<'a> {
     // --- Special Characters ---
     ParagraphBreak,         // \n\n+
     Newline,                // \n
-    Whitespace,             // \s+
+    Whitespace(&'a str),    // \s+
     
     // --- Raw Text ---
     Text(&'a str),          // abcdeghijklmnopqrstuvwxyz... to be continued
+}
+
+impl<'a> Token<'a> {
+    pub fn as_str(&self) -> &'a str {
+        match self {
+            Token::TripleStar => "***",
+            Token::DoubleStar => "**",
+            Token::Star => "*",
+            Token::TripleUnderscore => "___",
+            Token::DoubleUnderscore => "__",
+            Token::Underscore => "_",
+            Token::DoubleTilde => "~~",
+            Token::DoublePipe => "||",
+            Token::CodeBlock { .. } => "",
+            Token::InlineCode(c) => c,
+            Token::LeftSquareBracket => "[",
+            Token::RightSquareBracket => "]",
+            Token::LeftBracket => "(",
+            Token::RightBracket => ")",
+            Token::Hash => "#",
+            Token::GreaterThan => ">",
+            Token::Dash => "-",
+            Token::OrderedListMarker(m) => m,
+            Token::ParagraphBreak => "\n\n",
+            Token::Newline => "\n",
+            Token::Whitespace(w) => w,
+            Token::Text(t) => t,
+        }
+    }
 }
 
 pub struct Lexer<'a> {
@@ -45,6 +76,12 @@ pub struct Lexer<'a> {
 impl<'a> Lexer<'a> {
     pub fn new(text: &'a str) -> Self {
         Self { text, cursor: 0}
+    }
+
+    fn is_start_of_line(&self) -> bool {
+        let before = &self.text[..self.cursor];
+        let last_newline = before.rfind('\n').map(|i| i + 1).unwrap_or(0);
+        before[last_newline..].chars().all(|c| c == ' ' || c == '\t')
     }
 
     fn rest(&self) -> &'a str {
@@ -70,15 +107,15 @@ impl<'a> Lexer<'a> {
             // Whitespace
             let ws_len = self.rest().bytes().take_while(|&b| b == b' ' || b == b'\t').count();
             if ws_len > 0 {
+                tokens.push(Token::Whitespace(&self.text[self.cursor .. self.cursor + ws_len]));
                 self.cursor += ws_len;
-                tokens.push(Token::Whitespace);
                 continue;
             }
 
             // Ordered List Marker (e.g. "1.", "123.")
             let rest = self.rest();
             let digits_len = rest.bytes().take_while(|b| b.is_ascii_digit()).count();
-            if digits_len > 0 && rest.as_bytes().get(digits_len) == Some(&b'.') {
+            if digits_len > 0 && rest.as_bytes().get(digits_len) == Some(&b'.') && self.is_start_of_line() {
                 // Check if the char *after* the dot is a space or tab
                 let after_dot_idx = digits_len + 1;
                 let after_dot_byte = rest.as_bytes().get(after_dot_idx);
@@ -94,11 +131,11 @@ impl<'a> Lexer<'a> {
             // Escape Sequences
             if self.rest().starts_with('\\') {
                 if self.rest().len() > 1 {
-                    let next_char = self.rest()[1..].chars().next().unwrap();
+                    let next_byte = self.rest().as_bytes()[1];
                     // CommonMark only allows escaping ASCII punctuation characters.
-                    if next_char.is_ascii_punctuation() {
+                    if next_byte.is_ascii_punctuation() {
                         let start = self.cursor + 1; // start AFTER the backslash
-                        self.cursor += 1 + next_char.len_utf8();
+                        self.cursor += 2; // backslash + 1 byte ascii char
                         tokens.push(Token::Text(&self.text[start..self.cursor]));
                         continue;
                     }
@@ -146,10 +183,21 @@ impl<'a> Lexer<'a> {
             }
 
             // Multi-Character delimiters first
+            if self.rest().starts_with("***") {
+                self.cursor += 3;
+                tokens.push(Token::TripleStar);
+                continue;
+            }
 
             if self.rest().starts_with("**") {
                 self.cursor += 2;
                 tokens.push(Token::DoubleStar);
+                continue;
+            }
+
+            if self.rest().starts_with("___") {
+                self.cursor += 3;
+                tokens.push(Token::TripleUnderscore);
                 continue;
             }
 

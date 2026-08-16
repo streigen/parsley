@@ -1,0 +1,227 @@
+use parsley::lexer::Lexer;
+use parsley::parser::{Block, Document, Parser, Span, SpanStyle};
+
+fn parse(input: &str) -> Document {
+        let mut lexer = Lexer::new(input);
+        let tokens = lexer.tokenize();
+        let mut parser = Parser::new(tokens);
+        parser.parse()
+    }
+
+    #[test]
+    fn test_plain_paragraph() {
+        let doc = parse("hello world");
+        assert_eq!(
+            doc.blocks,
+            vec![Block::Paragraph(vec![Span {
+                text: "hello world".to_string(),
+                style: SpanStyle::default(),
+            }])]
+        );
+    }
+
+    #[test]
+    fn test_heading() {
+        let doc = parse("### Hello");
+        assert_eq!(
+            doc.blocks,
+            vec![Block::Heading(
+                3,
+                vec![Span {
+                    text: "Hello".to_string(),
+                    style: SpanStyle::default(),
+                }]
+            )]
+        );
+    }
+
+    #[test]
+    fn test_code_block() {
+        let doc = parse("```rust\nlet x = 1;\n```");
+        assert_eq!(
+            doc.blocks,
+            vec![Block::CodeBlock {
+                language: "rust".to_string(),
+                code: "let x = 1;\n".to_string(),
+            }]
+        );
+    }
+
+    #[test]
+    fn test_inline_formatting() {
+        let doc = parse("**bold** and _italic_");
+        
+        let mut bold_style = SpanStyle::default();
+        bold_style.bold = true;
+        
+        let mut italic_style = SpanStyle::default();
+        italic_style.italic = true;
+
+        assert_eq!(
+            doc.blocks,
+            vec![Block::Paragraph(vec![
+                Span { text: "bold".to_string(), style: bold_style },
+                Span { text: " and ".to_string(), style: SpanStyle::default() },
+                Span { text: "italic".to_string(), style: italic_style },
+            ])]
+        );
+    }
+
+    // --- ADVERSARIAL TESTS ---
+
+    #[test]
+    fn test_unclosed_bold() {
+        // Unclosed tags should render as literal text
+        let doc = parse("**hello");
+        
+        assert_eq!(
+            doc.blocks,
+            vec![Block::Paragraph(vec![
+                Span { text: "**hello".to_string(), style: SpanStyle::default() }
+            ])]
+        );
+    }
+
+    #[test]
+    fn test_nested_unclosed_formatting() {
+        let doc = parse("**bold _and italic**");
+        
+        // The ** closes, but the _ inside was never closed. 
+        // The _ should remain literal text inside the bold span.
+        if let Block::Paragraph(spans) = &doc.blocks[0] {
+            assert_eq!(spans[0].style.bold, true);
+            assert_eq!(spans[0].text, "bold _and italic");
+        } else {
+            panic!("Expected paragraph");
+        }
+    }
+
+    #[test]
+    fn test_heading_fallback() {
+        // 7 hashes is invalid in Markdown, should fallback to paragraph
+        let doc = parse("####### Seven Hashes");
+        assert_eq!(
+            doc.blocks,
+            vec![Block::Paragraph(vec![
+                Span { text: "####### Seven Hashes".to_string(), style: SpanStyle::default() }
+            ])]
+        );
+    }
+
+    #[test]
+    fn test_heading_with_leading_whitespace() {
+        // Markdown allows up to 3 spaces of indentation before a heading.
+        let doc = parse("   # Heading");
+        
+        assert_eq!(
+            doc.blocks,
+            vec![Block::Heading(
+                1,
+                vec![Span {
+                    text: "Heading".to_string(),
+                    style: SpanStyle::default(),
+                }]
+            )]
+        );
+    }
+
+    #[test]
+    fn test_codeblock_after_soft_newline() {
+        // If a codeblock follows a soft newline, it should start a new block.
+        let doc = parse("hello\n```rust\ncode\n```");
+        
+        assert_eq!(
+            doc.blocks.len(),
+            2,
+            "Expected 2 blocks, got {}: {:?}", doc.blocks.len(), doc.blocks
+        );
+        
+        assert!(matches!(doc.blocks[1], Block::CodeBlock { .. }));
+    }
+
+    #[test]
+    fn test_mismatched_delimiters_fail() {
+        // ** and __ should not cross-match. 
+        // NOTE: This will fail until you split DelimiterType into StarBold and UnderscoreBold!
+        let doc = parse("**mismatch__");
+        
+        if let Block::Paragraph(spans) = &doc.blocks[0] {
+            assert_eq!(spans.len(), 1);
+            assert_eq!(spans[0].text, "**mismatch__");
+            assert_eq!(spans[0].style.bold, false);
+        } else {
+            panic!("Expected paragraph");
+        }
+    }
+
+    #[test]
+    fn test_overlapping_delimiters() {
+        // **bold *bold-italic** literal-italic*
+        // NOTE: This tests if your stack.truncate logic successfully drops the inner * when the outer ** closes.
+        let doc = parse("**bold *bold-italic** literal-italic*");
+        
+        if let Block::Paragraph(spans) = &doc.blocks[0] {
+            assert_eq!(spans.len(), 2);
+            assert_eq!(spans[0].style.bold, true);
+            assert_eq!(spans[0].text, "bold *bold-italic");
+            assert_eq!(spans[1].style.bold, false);
+            assert_eq!(spans[1].text, " literal-italic*");
+        } else {
+            panic!("Expected paragraph");
+        }
+    }
+
+    #[test]
+    fn test_whitespace_preservation() {
+        // Ensure exact spaces are preserved.
+        // NOTE: This will fail until Token::Whitespace holds a string slice Token::Whitespace(&'a str)
+        let doc = parse("a    b");
+        
+        if let Block::Paragraph(spans) = &doc.blocks[0] {
+            assert_eq!(spans.len(), 1);
+            assert_eq!(spans[0].text, "a    b");
+        } else {
+            panic!("Expected paragraph");
+        }
+    }
+
+    #[test]
+    fn test_triple_star() {
+        let doc = parse("***hello***");
+        
+        if let Block::Paragraph(spans) = &doc.blocks[0] {
+            assert_eq!(spans.len(), 1);
+            assert_eq!(spans[0].text, "hello");
+            assert_eq!(spans[0].style.bold, true);
+            assert_eq!(spans[0].style.italic, true);
+        } else {
+            panic!("Expected paragraph");
+        }
+    }
+
+    #[test]
+    fn test_link_parsing() {
+        let doc = parse("Check out [this **awesome** link](https://example.com)!");
+        
+        if let Block::Paragraph(spans) = &doc.blocks[0] {
+            assert_eq!(spans.len(), 5);
+            assert_eq!(spans[0].text, "Check out ");
+            assert_eq!(spans[0].style.link, None);
+            
+            assert_eq!(spans[1].text, "this ");
+            assert_eq!(spans[1].style.link, Some("https://example.com".to_string()));
+            assert_eq!(spans[1].style.bold, false);
+            
+            assert_eq!(spans[2].text, "awesome");
+            assert_eq!(spans[2].style.link, Some("https://example.com".to_string()));
+            assert_eq!(spans[2].style.bold, true);
+            
+            assert_eq!(spans[3].text, " link");
+            assert_eq!(spans[3].style.link, Some("https://example.com".to_string()));
+
+            assert_eq!(spans[4].text, "!");
+            assert_eq!(spans[4].style.link, None);
+        } else {
+            panic!("Expected paragraph");
+        }
+    }

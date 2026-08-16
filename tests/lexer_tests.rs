@@ -25,7 +25,7 @@ fn plain_text_with_punctuation() {
         lex("hello, world!"),
         vec![
             Token::Text("hello,"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("world!"),
         ]
     );
@@ -37,9 +37,9 @@ fn unicode_text() {
         lex("héllo 世界 😀"),
         vec![
             Token::Text("héllo"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("世界"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("😀"),
         ]
     );
@@ -55,7 +55,7 @@ fn whitespace_is_grouped() {
         lex("hello     world"),
         vec![
             Token::Text("hello"),
-            Token::Whitespace,
+            Token::Whitespace("     "),
             Token::Text("world"),
         ]
     );
@@ -67,7 +67,7 @@ fn tabs_are_whitespace() {
         lex("hello\t\tworld"),
         vec![
             Token::Text("hello"),
-            Token::Whitespace,
+            Token::Whitespace("\t\t"),
             Token::Text("world"),
         ]
     );
@@ -79,7 +79,7 @@ fn spaces_and_tabs_are_one_whitespace_token() {
         lex("hello \t  \t world"),
         vec![
             Token::Text("hello"),
-            Token::Whitespace,
+            Token::Whitespace(" \t  \t "),
             Token::Text("world"),
         ]
     );
@@ -149,9 +149,9 @@ fn newline_between_whitespace() {
         lex("hello \n world"),
         vec![
             Token::Text("hello"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Newline,
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("world"),
         ]
     );
@@ -190,11 +190,9 @@ fn triple_star() {
     assert_eq!(
         lex("***hello***"),
         vec![
-            Token::DoubleStar,
-            Token::Star,
+            Token::TripleStar,
             Token::Text("hello"),
-            Token::DoubleStar,
-            Token::Star,
+            Token::TripleStar,
         ]
     );
 }
@@ -204,8 +202,8 @@ fn four_stars() {
     assert_eq!(
         lex("****"),
         vec![
-            Token::DoubleStar,
-            Token::DoubleStar,
+            Token::TripleStar,
+            Token::Star,
         ]
     );
 }
@@ -266,21 +264,21 @@ fn mixed_inline_delimiters() {
             Token::DoubleStar,
             Token::Text("bold"),
             Token::DoubleStar,
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("and"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Underscore,
             Token::Text("italic"),
             Token::Underscore,
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("and"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::DoubleTilde,
             Token::Text("strike"),
             Token::DoubleTilde,
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("and"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::DoublePipe,
             Token::Text("spoiler"),
             Token::DoublePipe,
@@ -299,9 +297,9 @@ fn hash_is_lexed_everywhere() {
         lex("# heading C#"),
         vec![
             Token::Hash,
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("heading"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("C"),
             Token::Hash,
         ]
@@ -314,13 +312,13 @@ fn greater_than_is_lexed_everywhere() {
         lex("> quote a > b"),
         vec![
             Token::GreaterThan,
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("quote"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("a"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::GreaterThan,
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("b"),
         ]
     );
@@ -332,9 +330,9 @@ fn dash_is_lexed_everywhere() {
         lex("- item hello-world"),
         vec![
             Token::Dash,
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("item"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("hello"),
             Token::Dash,
             Token::Text("world"),
@@ -368,7 +366,7 @@ fn nested_link_punctuation_is_still_lexical() {
         vec![
             Token::LeftSquareBracket,
             Token::Text("hello"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::LeftSquareBracket,
             Token::Text("world"),
             Token::RightSquareBracket,
@@ -387,15 +385,15 @@ fn ordered_list_markers() {
         lex("1. first\n2. second\n123. third"),
         vec![
             Token::OrderedListMarker("1."),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("first"),
             Token::Newline,
             Token::OrderedListMarker("2."),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("second"),
             Token::Newline,
             Token::OrderedListMarker("123."),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("third"),
         ]
     );
@@ -407,9 +405,9 @@ fn ordered_list_marker_requires_whitespace_after_dot() {
         lex("1.foo 2.bar 123.baz"),
         vec![
             Token::Text("1.foo"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("2.bar"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("123.baz"),
         ]
     );
@@ -424,19 +422,18 @@ fn ordered_list_marker_requires_whitespace_after_dot() {
 // against the current implementation because the lexer has no line/context
 // awareness.
 #[test]
-#[ignore = "Expected to fail until OrderedListMarker semantics are made context-aware"]
 fn ordered_list_marker_should_not_appear_in_normal_prose() {
     assert_eq!(
         lex("The answer is 1. correct."),
         vec![
             Token::Text("The"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("answer"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("is"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("1."),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("correct."),
         ]
     );
@@ -464,25 +461,25 @@ fn escaped_markdown_characters_are_not_delimiters() {
         lex(r"\* \_ \~ \| \[ \] \( \) \# \> \-"),
         vec![
             Token::Text("*"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("_"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("~"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("|"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("["),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("]"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("("),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text(")"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("#"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text(">"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("-"),
         ]
     );
@@ -526,7 +523,7 @@ fn backslash_before_space_is_literal_backslash() {
         lex("\\ hello"),
         vec![
             Token::Text("\\"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("hello"),
         ]
     );
@@ -551,7 +548,7 @@ fn every_ascii_punctuation_can_be_escaped() {
 
     // There should be no Markdown delimiter tokens produced by any of these.
     assert!(
-        tokens.iter().all(|token| matches!(token, Token::Text(_) | Token::Whitespace)),
+        tokens.iter().all(|token| matches!(token, Token::Text(_) | Token::Whitespace(_))),
         "escaped punctuation produced syntax tokens: {tokens:?}"
     );
 }
@@ -566,7 +563,7 @@ fn inline_code() {
         lex("hello `world`"),
         vec![
             Token::Text("hello"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::InlineCode("world"),
         ]
     );
@@ -598,7 +595,7 @@ fn unclosed_inline_code_becomes_literal_backtick() {
         lex("hello `world"),
         vec![
             Token::Text("hello"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("`"),
             Token::Text("world"),
         ]
@@ -731,11 +728,11 @@ fn double_delimiters_take_precedence_over_single_delimiters() {
         lex("** __ ~~ ||"),
         vec![
             Token::DoubleStar,
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::DoubleUnderscore,
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::DoubleTilde,
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::DoublePipe,
         ]
     );
@@ -748,7 +745,7 @@ fn mixed_delimiters() {
         vec![
             Token::DoubleStar,
             Token::Text("bold"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Underscore,
             Token::Text("italic"),
             Token::Underscore,
@@ -878,16 +875,16 @@ fn realistic_chat_message() {
         ),
         vec![
             Token::Text("Hey"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::DoubleStar,
             Token::Text("Alice"),
             Token::DoubleStar,
             Token::Text("!"),
             Token::ParagraphBreak,
             Token::Text("Here's"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("the"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("code:"),
             Token::Newline,
             Token::CodeBlock {
@@ -898,22 +895,22 @@ fn realistic_chat_message() {
             },
             Token::ParagraphBreak,
             Token::Text("Check"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::LeftSquareBracket,
             Token::Text("the"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("docs"),
             Token::RightSquareBracket,
             Token::LeftBracket,
             Token::Text("https://example.com"),
             Token::RightBracket,
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("and"),
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::DoubleTilde,
             Token::Text("ignore"),
             Token::DoubleTilde,
-            Token::Whitespace,
+            Token::Whitespace(" "),
             Token::Text("this."),
         ]
     );
