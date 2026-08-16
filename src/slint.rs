@@ -55,15 +55,19 @@ impl Block {
                 }
             }
             Block::Heading(_level, inlines) => {
-                let mut style = SpanStyle::default();
-                style.bold = true;
+                let style = SpanStyle {
+                    bold: true,
+                    ..Default::default()
+                };
                 for inline in inlines {
                     inline.to_slint_spans(spans, style.clone());
                 }
             }
             Block::CodeBlock { language: _, code } => {
-                let mut style = SpanStyle::default();
-                style.code = true;
+                let style = SpanStyle {
+                    code: true,
+                    ..Default::default()
+                };
                 spans.push(Span {
                     text: code.clone(),
                     style,

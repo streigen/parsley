@@ -27,13 +27,13 @@ fn extract_attr<'a>(attrs: &'a str, name: &str) -> Option<&'a str> {
         {
             let val_start_idx = after_name + 1;
             let remainder = &current[val_start_idx..];
-            if remainder.starts_with('"') {
-                if let Some(end) = remainder[1..].find('"') {
-                    return Some(&remainder[1..=end]);
+            if let Some(stripped) = remainder.strip_prefix('"') {
+                if let Some(end) = stripped.find('"') {
+                    return Some(&stripped[..end]);
                 }
-            } else if remainder.starts_with('\'') {
-                if let Some(end) = remainder[1..].find('\'') {
-                    return Some(&remainder[1..=end]);
+            } else if let Some(stripped) = remainder.strip_prefix('\'') {
+                if let Some(end) = stripped.find('\'') {
+                    return Some(&stripped[..end]);
                 }
             }
         }
@@ -200,14 +200,13 @@ impl<'a> HtmlParser<'a> {
                 } => {
                     let name = *name;
 
-                    match name {
+                    if matches!(
+                        name,
                         "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "ul"
-                        | "ol" | "pre" => {
-                            if !current_inlines.is_empty() {
-                                blocks.push(Block::Paragraph(std::mem::take(&mut current_inlines)));
-                            }
-                        }
-                        _ => {}
+                            | "ol" | "pre"
+                    ) && !current_inlines.is_empty()
+                    {
+                        blocks.push(Block::Paragraph(std::mem::take(&mut current_inlines)));
                     }
 
                     match name {
@@ -238,8 +237,8 @@ impl<'a> HtmlParser<'a> {
                                         ..
                                     } => {
                                         if let Some(c) = inner_class {
-                                            if c.starts_with("language-") {
-                                                language = c["language-".len()..].to_string();
+                                            if let Some(lang) = c.strip_prefix("language-") {
+                                                language = lang.to_string();
                                             }
                                         }
                                         self.consume();

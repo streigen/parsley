@@ -1,5 +1,6 @@
+use parsley::ast::{Block, Document, Inline};
 use parsley::lexer::Lexer;
-use parsley::parser::{Block, Document, Inline, Parser, Span, SpanStyle};
+use parsley::parser::Parser;
 
 fn parse(input: &str) -> Document {
     let mut lexer = Lexer::new(input);

@@ -140,16 +140,16 @@ impl<'a> Lexer<'a> {
             }
 
             // Escape Sequences
-            if self.rest().starts_with('\\') {
-                if self.rest().len() > 1 {
-                    let next_byte = self.rest().as_bytes()[1];
-                    // CommonMark only allows escaping ASCII punctuation characters.
-                    if next_byte.is_ascii_punctuation() {
-                        let start = self.cursor + 1; // start AFTER the backslash
-                        self.cursor += 2; // backslash + 1 byte ascii char
-                        tokens.push(Token::Text(&self.text[start..self.cursor]));
-                        continue;
-                    }
+            if self.rest().starts_with('\\')
+                && self.rest().len() > 1
+            {
+                let next_byte = self.rest().as_bytes()[1];
+                // CommonMark only allows escaping ASCII punctuation characters.
+                if next_byte.is_ascii_punctuation() {
+                    let start = self.cursor + 1; // start AFTER the backslash
+                    self.cursor += 2; // backslash + 1 byte ascii char
+                    tokens.push(Token::Text(&self.text[start..self.cursor]));
+                    continue;
                 }
             }
 
