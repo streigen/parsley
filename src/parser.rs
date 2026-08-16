@@ -11,11 +11,6 @@ enum DelimiterType {
     LinkOpen,
 }
 
-struct Delimiter {
-    ty: DelimiterType,
-    span_index: usize,
-}
-
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct SpanStyle {
     pub bold: bool,
@@ -33,9 +28,20 @@ pub struct Span {
 }
 
 #[derive(Debug, PartialEq, Clone, Eq)]
+pub enum Inline {
+    Text(String),
+    Bold(Vec<Inline>),
+    Italic(Vec<Inline>),
+    Strikethrough(Vec<Inline>),
+    Code(String),
+    Spoiler(Vec<Inline>),
+    Link { url: String, content: Vec<Inline> },
+}
+
+#[derive(Debug, PartialEq, Clone, Eq)]
 pub enum Block {
-    Paragraph(Vec<Span>),
-    Heading(u8, Vec<Span>),
+    Paragraph(Vec<Inline>),
+    Heading(u8, Vec<Inline>),
     CodeBlock { language: String, code: String },
     Blockquote(Vec<Block>),
     List(bool, Vec<ListItem>), // bool is ordered?
@@ -83,25 +89,48 @@ impl Document {
         let mut html_parser = crate::html::HtmlParser::new(html);
         html_parser.parse()
     }
+
+    pub fn to_slint_spans(&self) -> Vec<Span> {
+        let mut spans = Vec::new();
+        for (i, block) in self.blocks.iter().enumerate() {
+            if i > 0 {
+                spans.push(Span { text: "\n\n".to_string(), style: SpanStyle::default() });
+            }
+            block.to_slint_spans(&mut spans);
+        }
+        
+        let mut merged: Vec<Span> = Vec::new();
+        for span in spans {
+            if span.text.is_empty() { continue; }
+            if let Some(last) = merged.last_mut() {
+                if last.style == span.style {
+                    last.text.push_str(&span.text);
+                    continue;
+                }
+            }
+            merged.push(span);
+        }
+        merged
+    }
 }
 
 impl Block {
     pub fn to_matrix_html(&self) -> String {
         match self {
-            Block::Paragraph(spans) => {
-                let inner: String = spans.iter().map(|s| s.to_matrix_html()).collect();
+            Block::Paragraph(inlines) => {
+                let inner: String = inlines.iter().map(|s| s.to_matrix_html()).collect();
                 format!("<p>{}</p>\n", inner)
             }
-            Block::Heading(level, spans) => {
-                let inner: String = spans.iter().map(|s| s.to_matrix_html()).collect();
+            Block::Heading(level, inlines) => {
+                let inner: String = inlines.iter().map(|s| s.to_matrix_html()).collect();
                 format!("<h{}>{}</h{}>\n", level, inner, level)
             }
             Block::CodeBlock { language, code } => {
-                let escaped = code.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+                let escaped = escape_html(code);
                 if language.is_empty() {
                     format!("<pre><code>{}</code></pre>\n", escaped)
                 } else {
-                    let safe_lang = language.replace("\"", "&quot;");
+                    let safe_lang = escape_html(language);
                     format!("<pre><code class=\"language-{}\">{}</code></pre>\n", safe_lang, escaped)
                 }
             }
@@ -122,9 +151,9 @@ impl Block {
 
     pub fn to_plaintext(&self) -> String {
         match self {
-            Block::Paragraph(spans) => spans.iter().map(|s| s.to_plaintext()).collect(),
-            Block::Heading(level, spans) => {
-                let inner: String = spans.iter().map(|s| s.to_plaintext()).collect();
+            Block::Paragraph(inlines) => inlines.iter().map(|s| s.to_plaintext()).collect(),
+            Block::Heading(level, inlines) => {
+                let inner: String = inlines.iter().map(|s| s.to_plaintext()).collect();
                 let prefix = "#".repeat(*level as usize);
                 format!("{} {}", prefix, inner)
             }
@@ -149,9 +178,6 @@ impl Block {
                     let first = lines.next().unwrap_or("");
                     let mut out = format!("{}{} {}", indent_spaces, marker, first);
                     for line in lines {
-                        // The child list items are already absolutely indented.
-                        // We only want to extra-indent lines that belong to this item's immediate paragraphs.
-                        // But since we can't easily tell, the safest fallback for Matrix plaintext is to just output the line.
                         out.push_str(&format!("\n{}", line));
                     }
                     out
@@ -159,35 +185,166 @@ impl Block {
             }
         }
     }
+
+    pub fn to_slint_spans(&self, spans: &mut Vec<Span>) {
+        match self {
+            Block::Paragraph(inlines) => {
+                for inline in inlines {
+                    inline.to_slint_spans(spans, SpanStyle::default());
+                }
+            }
+            Block::Heading(_level, inlines) => {
+                let mut style = SpanStyle::default();
+                style.bold = true;
+                for inline in inlines {
+                    inline.to_slint_spans(spans, style.clone());
+                }
+            }
+            Block::CodeBlock { language: _, code } => {
+                let mut style = SpanStyle::default();
+                style.code = true;
+                spans.push(Span { text: code.clone(), style });
+            }
+            Block::Blockquote(blocks) => {
+                for (i, b) in blocks.iter().enumerate() {
+                    if i > 0 {
+                        spans.push(Span { text: "\n".to_string(), style: SpanStyle::default() });
+                    }
+                    b.to_slint_spans(spans);
+                }
+            }
+            Block::List(ordered, items) => {
+                for (i, item) in items.iter().enumerate() {
+                    let marker = if *ordered { format!("{}. ", i + 1) } else { "- ".to_string() };
+                    let indent = " ".repeat(item.indent);
+                    spans.push(Span { text: format!("{}{}", indent, marker), style: SpanStyle::default() });
+                    
+                    for (j, b) in item.blocks.iter().enumerate() {
+                        if j > 0 {
+                            spans.push(Span { text: "\n".to_string(), style: SpanStyle::default() });
+                        }
+                        b.to_slint_spans(spans);
+                    }
+                    if i < items.len() - 1 {
+                        spans.push(Span { text: "\n".to_string(), style: SpanStyle::default() });
+                    }
+                }
+            }
+        }
+    }
 }
 
-impl Span {
+fn escape_html(s: &str) -> String {
+    s.replace("&", "&amp;")
+     .replace("<", "&lt;")
+     .replace(">", "&gt;")
+     .replace("\"", "&quot;")
+     .replace("'", "&#x27;")
+}
+
+impl Inline {
     pub fn to_matrix_html(&self) -> String {
-        let mut html = String::new();
-        let escaped_text = self.text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br />");
-        html.push_str(&escaped_text);
-
-        if self.style.bold { html = format!("<strong>{}</strong>", html); }
-        if self.style.italic { html = format!("<em>{}</em>", html); }
-        if self.style.strikethrough { html = format!("<del>{}</del>", html); }
-        if self.style.code { html = format!("<code>{}</code>", html); }
-        if self.style.spoiler { html = format!("<span data-mx-spoiler>{}</span>", html); }
-        if let Some(url) = &self.style.link {
-            let safe_url = url.replace("\"", "&quot;");
-            html = format!("<a href=\"{}\">{}</a>", safe_url, html);
+        match self {
+            Inline::Text(t) => escape_html(t).replace("\n", "<br />"),
+            Inline::Code(c) => {
+                format!("<code>{}</code>", escape_html(c).replace("\n", "<br />"))
+            }
+            Inline::Bold(inlines) => {
+                let inner: String = inlines.iter().map(|i| i.to_matrix_html()).collect();
+                format!("<strong>{}</strong>", inner)
+            }
+            Inline::Italic(inlines) => {
+                let inner: String = inlines.iter().map(|i| i.to_matrix_html()).collect();
+                format!("<em>{}</em>", inner)
+            }
+            Inline::Strikethrough(inlines) => {
+                let inner: String = inlines.iter().map(|i| i.to_matrix_html()).collect();
+                format!("<del>{}</del>", inner)
+            }
+            Inline::Spoiler(inlines) => {
+                let inner: String = inlines.iter().map(|i| i.to_matrix_html()).collect();
+                format!("<span data-mx-spoiler>{}</span>", inner)
+            }
+            Inline::Link { url, content } => {
+                let inner: String = content.iter().map(|i| i.to_matrix_html()).collect();
+                let lower_url = url.to_lowercase();
+                if lower_url.starts_with("http://") || 
+                   lower_url.starts_with("https://") || 
+                   lower_url.starts_with("mxc://") || 
+                   lower_url.starts_with("mailto:") {
+                    format!("<a href=\"{}\">{}</a>", escape_html(url), inner)
+                } else {
+                    inner
+                }
+            }
         }
-
-        html
     }
 
     pub fn to_plaintext(&self) -> String {
-        self.text.clone()
+        match self {
+            Inline::Text(t) => t.clone(),
+            Inline::Code(c) => c.clone(),
+            Inline::Bold(inlines) | Inline::Italic(inlines) | Inline::Strikethrough(inlines) | Inline::Spoiler(inlines) => {
+                inlines.iter().map(|i| i.to_plaintext()).collect()
+            }
+            Inline::Link { url: _, content } => {
+                content.iter().map(|i| i.to_plaintext()).collect()
+            }
+        }
+    }
+
+    pub fn to_slint_spans(&self, spans: &mut Vec<Span>, mut style: SpanStyle) {
+        match self {
+            Inline::Text(t) => {
+                spans.push(Span { text: t.clone(), style });
+            }
+            Inline::Code(c) => {
+                style.code = true;
+                spans.push(Span { text: c.clone(), style });
+            }
+            Inline::Bold(inlines) => {
+                style.bold = true;
+                for inline in inlines {
+                    inline.to_slint_spans(spans, style.clone());
+                }
+            }
+            Inline::Italic(inlines) => {
+                style.italic = true;
+                for inline in inlines {
+                    inline.to_slint_spans(spans, style.clone());
+                }
+            }
+            Inline::Strikethrough(inlines) => {
+                style.strikethrough = true;
+                for inline in inlines {
+                    inline.to_slint_spans(spans, style.clone());
+                }
+            }
+            Inline::Spoiler(inlines) => {
+                style.spoiler = true;
+                for inline in inlines {
+                    inline.to_slint_spans(spans, style.clone());
+                }
+            }
+            Inline::Link { url, content } => {
+                style.link = Some(url.clone());
+                for inline in content {
+                    inline.to_slint_spans(spans, style.clone());
+                }
+            }
+        }
     }
 }
 
 pub struct Parser<'a> {
     tokens: Vec<Token<'a>>,
     cursor: usize,
+}
+
+#[derive(Debug, PartialEq, Clone, Eq)]
+enum ParseItem {
+    Inline(Inline),
+    OpenDelim(DelimiterType, String),
 }
 
 impl<'a> Parser<'a> {
@@ -211,20 +368,17 @@ impl<'a> Parser<'a> {
         let mut blocks = Vec::new();
 
         while self.cursor < self.tokens.len() {
-            // Accumulate indentation for lists/blockquotes
             let mut indent = 0;
             while let Some(Token::Whitespace(ws)) = self.peek() {
                 indent += ws.chars().map(|c| if c == '\t' { 4 } else { 1 }).sum::<usize>();
                 self.consume();
             }
 
-            // Skip dangling newlines or paragraph breaks
             if matches!(self.peek(), Some(Token::ParagraphBreak | Token::Newline)) {
                 self.consume();
                 continue;
             }
 
-            // --- fully Lexed Blocks ---
             if let Some(Token::CodeBlock { language, code }) = self.peek() {
                 blocks.push(Block::CodeBlock {
                     language: language.to_string(),
@@ -234,9 +388,8 @@ impl<'a> Parser<'a> {
                 continue;
             }
 
-            // --- Blockquotes ---
             if let Some(Token::GreaterThan) = self.peek() {
-                self.consume(); // consume '>'
+                self.consume();
                 if let Some(Token::Whitespace(_)) = self.peek() {
                     self.consume();
                 }
@@ -261,10 +414,9 @@ impl<'a> Parser<'a> {
                 continue;
             }
 
-            // --- Lists ---
             if matches!(self.peek(), Some(Token::Dash) | Some(Token::OrderedListMarker(_))) {
                 let is_ordered = matches!(self.peek(), Some(Token::OrderedListMarker(_)));
-                self.consume(); // consume marker
+                self.consume();
                 
                 if let Some(Token::Whitespace(_)) = self.peek() {
                     self.consume();
@@ -297,7 +449,6 @@ impl<'a> Parser<'a> {
                 continue;
             }
 
-            // Get tokens for next block
             let mut block_tokens = Vec::new();
             while let Some(token) = self.peek() {
                 if matches!(token, Token::ParagraphBreak | Token::CodeBlock { .. }) {
@@ -313,7 +464,6 @@ impl<'a> Parser<'a> {
                 continue;
             }
 
-            // Eval block type
             if let Some(Token::Hash) = block_tokens.first() {
                 let mut hashes = 0;
                 let mut i = 0;
@@ -323,7 +473,6 @@ impl<'a> Parser<'a> {
                     i+=1;
                 }
 
-                // Need to have a space after the hashes
                 if hashes<=6 && i<block_tokens.len() && matches!(block_tokens[i], Token::Whitespace(_)) {
                     blocks.push(Block::Heading(hashes as u8, self.parse_inline(&block_tokens[i+1..])));
                     continue;
@@ -352,59 +501,55 @@ impl<'a> Parser<'a> {
         items.push(new_item);
     }
 
-    // Helper to unclutter earlier fn by parsing inline tokens
-    fn parse_inline(&self, tokens: &[Token<'a>]) -> Vec<Span> {
-        let mut spans: Vec<Span> = Vec::new();
-        let mut stack: Vec<Delimiter> = Vec::new();
+    fn parse_inline(&self, tokens: &[Token<'a>]) -> Vec<Inline> {
+        let mut stack: Vec<ParseItem> = Vec::new();
 
         let mut i = 0;
         while i < tokens.len() {
             let token = &tokens[i];
             match token {
                 Token::TripleStar => {
-                    if stack.iter().any(|d| d.ty == DelimiterType::StarBold) {
-                        self.handle_delimiter(&mut spans, &mut stack, DelimiterType::StarBold, "**");
-                        self.handle_delimiter(&mut spans, &mut stack, DelimiterType::StarItalic, "*");
+                    let has_bold = stack.iter().any(|item| matches!(item, ParseItem::OpenDelim(DelimiterType::StarBold, _)));
+                    if has_bold {
+                        self.handle_delimiter(&mut stack, DelimiterType::StarBold, "**");
+                        self.handle_delimiter(&mut stack, DelimiterType::StarItalic, "*");
                     } else {
-                        self.handle_delimiter(&mut spans, &mut stack, DelimiterType::StarItalic, "*");
-                        self.handle_delimiter(&mut spans, &mut stack, DelimiterType::StarBold, "**");
+                        self.handle_delimiter(&mut stack, DelimiterType::StarItalic, "*");
+                        self.handle_delimiter(&mut stack, DelimiterType::StarBold, "**");
                     }
                 }
                 Token::TripleUnderscore => {
-                    if stack.iter().any(|d| d.ty == DelimiterType::UnderscoreBold) {
-                        self.handle_delimiter(&mut spans, &mut stack, DelimiterType::UnderscoreBold, "__");
-                        self.handle_delimiter(&mut spans, &mut stack, DelimiterType::UnderscoreItalic, "_");
+                    let has_bold = stack.iter().any(|item| matches!(item, ParseItem::OpenDelim(DelimiterType::UnderscoreBold, _)));
+                    if has_bold {
+                        self.handle_delimiter(&mut stack, DelimiterType::UnderscoreBold, "__");
+                        self.handle_delimiter(&mut stack, DelimiterType::UnderscoreItalic, "_");
                     } else {
-                        self.handle_delimiter(&mut spans, &mut stack, DelimiterType::UnderscoreItalic, "_");
-                        self.handle_delimiter(&mut spans, &mut stack, DelimiterType::UnderscoreBold, "__");
+                        self.handle_delimiter(&mut stack, DelimiterType::UnderscoreItalic, "_");
+                        self.handle_delimiter(&mut stack, DelimiterType::UnderscoreBold, "__");
                     }
                 }
-                Token::DoubleStar => self.handle_delimiter(&mut spans, &mut stack, DelimiterType::StarBold, "**"),
-                Token::DoubleUnderscore => self.handle_delimiter(&mut spans, &mut stack, DelimiterType::UnderscoreBold, "__"),
-                Token::Star => self.handle_delimiter(&mut spans, &mut stack, DelimiterType::StarItalic, "*"),
-                Token::Underscore => self.handle_delimiter(&mut spans, &mut stack, DelimiterType::UnderscoreItalic, "_"),
-                Token::DoubleTilde => self.handle_delimiter(&mut spans, &mut stack, DelimiterType::Strikethrough, "~~"),
-                Token::DoublePipe => self.handle_delimiter(&mut spans, &mut stack, DelimiterType::Spoiler, "||"),
+                Token::DoubleStar => self.handle_delimiter(&mut stack, DelimiterType::StarBold, "**"),
+                Token::DoubleUnderscore => self.handle_delimiter(&mut stack, DelimiterType::UnderscoreBold, "__"),
+                Token::Star => self.handle_delimiter(&mut stack, DelimiterType::StarItalic, "*"),
+                Token::Underscore => self.handle_delimiter(&mut stack, DelimiterType::UnderscoreItalic, "_"),
+                Token::DoubleTilde => self.handle_delimiter(&mut stack, DelimiterType::Strikethrough, "~~"),
+                Token::DoublePipe => self.handle_delimiter(&mut stack, DelimiterType::Spoiler, "||"),
                 
-                Token::InlineCode(code)=> {
-                    let mut style = SpanStyle::default();
-                    style.code = true;
-                    spans.push(Span { text: code.to_string(), style });
+                Token::InlineCode(code) => {
+                    stack.push(ParseItem::Inline(Inline::Code(code.to_string())));
                 }
 
-                Token::Whitespace(spaces) => spans.push(Span { text: spaces.to_string(), style: SpanStyle::default() }),
-                Token::Newline => spans.push(Span { text: "\n".to_string(), style: SpanStyle::default() }),
-                Token::Hash => spans.push(Span { text: "#".to_string(), style: SpanStyle::default() }),
-                Token::Dash => spans.push(Span { text: "-".to_string(), style: SpanStyle::default() }),
-                Token::GreaterThan => spans.push(Span { text: ">".to_string(), style: SpanStyle::default() }),
-                Token::OrderedListMarker(digits)=> spans.push(Span { text: digits.to_string(), style: SpanStyle::default() }),
-                Token::LeftSquareBracket=> {
-                    let span_index = spans.len();
-                    spans.push(Span { text: "[".to_string(), style: SpanStyle::default() });
-                    stack.push(Delimiter { span_index, ty: DelimiterType::LinkOpen });
+                Token::Whitespace(spaces) => stack.push(ParseItem::Inline(Inline::Text(spaces.to_string()))),
+                Token::Newline => stack.push(ParseItem::Inline(Inline::Text("\n".to_string()))),
+                Token::Hash => stack.push(ParseItem::Inline(Inline::Text("#".to_string()))),
+                Token::Dash => stack.push(ParseItem::Inline(Inline::Text("-".to_string()))),
+                Token::GreaterThan => stack.push(ParseItem::Inline(Inline::Text(">".to_string()))),
+                Token::OrderedListMarker(digits) => stack.push(ParseItem::Inline(Inline::Text(digits.to_string()))),
+                Token::LeftSquareBracket => {
+                    stack.push(ParseItem::OpenDelim(DelimiterType::LinkOpen, "[".to_string()));
                 }
                 Token::RightSquareBracket => {
-                    if let Some(pos) = stack.iter().rposition(|d| d.ty == DelimiterType::LinkOpen) {
+                    if let Some(pos) = stack.iter().rposition(|item| matches!(item, ParseItem::OpenDelim(DelimiterType::LinkOpen, _))) {
                         if i + 1 < tokens.len() && tokens[i + 1] == Token::LeftBracket {
                             let mut j = i + 2;
                             let mut url = String::new();
@@ -430,68 +575,89 @@ impl<'a> Parser<'a> {
                             }
                             
                             if found_close {
-                                let open_delim = stack.remove(pos);
-                                spans[open_delim.span_index].text.clear();
-                                
-                                for k in (open_delim.span_index + 1)..spans.len() {
-                                    spans[k].style.link = Some(url.clone());
+                                let mut content = Vec::new();
+                                for item in stack.drain((pos + 1)..) {
+                                    match item {
+                                        ParseItem::Inline(inline) => content.push(inline),
+                                        ParseItem::OpenDelim(_, orig_text) => content.push(Inline::Text(orig_text)),
+                                    }
                                 }
-                                stack.truncate(pos);
-                                i = j; // skip to RightBracket
-                            } else {
-                                spans.push(Span { text: "]".to_string(), style: SpanStyle::default() });
+                                stack.pop(); // pop LinkOpen
+                                
+                                stack.push(ParseItem::Inline(Inline::Link { url, content }));
+                                i = j + 1; // skip to after RightBracket
+                                continue;
                             }
-                        } else {
-                            spans.push(Span { text: "]".to_string(), style: SpanStyle::default() });
                         }
-                    } else {
-                        spans.push(Span { text: "]".to_string(), style: SpanStyle::default() });
                     }
+                    stack.push(ParseItem::Inline(Inline::Text("]".to_string())));
                 }
-                Token::LeftBracket => spans.push(Span { text: "(".to_string(), style: SpanStyle::default() }),
-                Token::RightBracket => spans.push(Span { text: ")".to_string(), style: SpanStyle::default() }),
+                Token::LeftBracket => stack.push(ParseItem::Inline(Inline::Text("(".to_string()))),
+                Token::RightBracket => stack.push(ParseItem::Inline(Inline::Text(")".to_string()))),
 
-                Token::Text(text)=> spans.push(Span { text: text.to_string(), style: SpanStyle::default() }),
+                Token::Text(text) => stack.push(ParseItem::Inline(Inline::Text(text.to_string()))),
                 _ => {}
             }
             i += 1;
         }
         
-        // Optimize and merge consecutive spans
-        let mut merged: Vec<Span> = Vec::new();
-        for span in spans {
-            if span.text.is_empty() { continue; }
-            if let Some(last) = merged.last_mut() {
-                if last.style == span.style {
-                    last.text.push_str(&span.text);
+        let mut inlines: Vec<Inline> = Vec::new();
+        for item in stack {
+            match item {
+                ParseItem::Inline(inline) => inlines.push(inline),
+                ParseItem::OpenDelim(_, text) => inlines.push(Inline::Text(text)),
+            }
+        }
+
+        Self::optimize_inlines(inlines)
+    }
+
+    fn optimize_inlines(inlines: Vec<Inline>) -> Vec<Inline> {
+        let mut merged: Vec<Inline> = Vec::new();
+        for mut inline in inlines {
+            match &mut inline {
+                Inline::Bold(inner) | Inline::Italic(inner) | Inline::Strikethrough(inner) | Inline::Spoiler(inner) => {
+                    *inner = Self::optimize_inlines(std::mem::take(inner));
+                }
+                Inline::Link { content, .. } => {
+                    *content = Self::optimize_inlines(std::mem::take(content));
+                }
+                _ => {}
+            }
+            
+            if let Inline::Text(ref t) = inline {
+                if t.is_empty() { continue; }
+                if let Some(Inline::Text(last_t)) = merged.last_mut() {
+                    last_t.push_str(t);
                     continue;
                 }
             }
-            merged.push(span);
+            merged.push(inline);
         }
-        
         merged
     }
 
-    fn handle_delimiter(&self, spans: &mut Vec<Span>, stack: &mut Vec<Delimiter>, ty: DelimiterType, text: &str) {
-        if let Some(pos) = stack.iter().rposition(|d| d.ty == ty) {
-            let open_delim = stack.remove(pos);
-            spans[open_delim.span_index].text.clear();
-            
-            for i in (open_delim.span_index + 1)..spans.len() {
-                match ty {
-                    DelimiterType::StarBold | DelimiterType::UnderscoreBold => spans[i].style.bold = true,
-                    DelimiterType::StarItalic | DelimiterType::UnderscoreItalic => spans[i].style.italic = true,
-                    DelimiterType::Strikethrough => spans[i].style.strikethrough = true,
-                    DelimiterType::Spoiler => spans[i].style.spoiler = true,
-                    DelimiterType::LinkOpen => {} // Should never happen
+    fn handle_delimiter(&self, stack: &mut Vec<ParseItem>, ty: DelimiterType, text: &str) {
+        if let Some(pos) = stack.iter().rposition(|item| matches!(item, ParseItem::OpenDelim(t, _) if *t == ty)) {
+            let mut content = Vec::new();
+            for item in stack.drain((pos + 1)..) {
+                match item {
+                    ParseItem::Inline(inline) => content.push(inline),
+                    ParseItem::OpenDelim(_, orig_text) => content.push(Inline::Text(orig_text)),
                 }
             }
-            stack.truncate(pos);
+            stack.pop(); 
+
+            let node = match ty {
+                DelimiterType::StarBold | DelimiterType::UnderscoreBold => Inline::Bold(content),
+                DelimiterType::StarItalic | DelimiterType::UnderscoreItalic => Inline::Italic(content),
+                DelimiterType::Strikethrough => Inline::Strikethrough(content),
+                DelimiterType::Spoiler => Inline::Spoiler(content),
+                DelimiterType::LinkOpen => unreachable!(),
+            };
+            stack.push(ParseItem::Inline(node));
         } else {
-            let span_index = spans.len();
-            spans.push(Span { text: text.to_string(), style: SpanStyle::default() });
-            stack.push(Delimiter { ty, span_index });
+            stack.push(ParseItem::OpenDelim(ty, text.to_string()));
         }
     }
 }

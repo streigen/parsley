@@ -1,4 +1,4 @@
-use crate::parser::{Block, Document, ListItem, Span, SpanStyle};
+use crate::parser::{Block, Document, ListItem, Inline};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum HtmlToken<'a> {
@@ -41,13 +41,27 @@ fn tokenize_html(mut input: &str) -> Vec<HtmlToken> {
     let mut tokens = Vec::new();
     while !input.is_empty() {
         if input.starts_with('<') {
+            let end = match input.find('>') {
+                Some(idx) => idx,
+                None => {
+                    tokens.push(HtmlToken::Text(input));
+                    break;
+                }
+            };
+            
             if input.starts_with("</") {
-                let end = input.find('>').unwrap_or(input.len() - 1);
+                if end < 2 {
+                    tokens.push(HtmlToken::Text(input));
+                    break;
+                }
                 let name = input[2..end].trim();
                 tokens.push(HtmlToken::CloseTag { name });
                 input = if end + 1 < input.len() { &input[end + 1..] } else { "" };
             } else {
-                let end = input.find('>').unwrap_or(input.len() - 1);
+                if end < 1 {
+                    tokens.push(HtmlToken::Text(input));
+                    break;
+                }
                 let mut tag_content = &input[1..end];
                 if tag_content.ends_with('/') {
                     tag_content = &tag_content[..tag_content.len() - 1];
@@ -81,7 +95,6 @@ fn unescape_html(s: &str) -> String {
 pub struct HtmlParser<'a> {
     tokens: Vec<HtmlToken<'a>>,
     cursor: usize,
-    style_stack: SpanStyle,
 }
 
 impl<'a> HtmlParser<'a> {
@@ -89,7 +102,6 @@ impl<'a> HtmlParser<'a> {
         Self {
             tokens: tokenize_html(html),
             cursor: 0,
-            style_stack: SpanStyle::default(),
         }
     }
 
@@ -109,26 +121,23 @@ impl<'a> HtmlParser<'a> {
 
     fn parse_blocks(&mut self, stop_at_close: Option<&str>) -> Vec<Block> {
         let mut blocks = Vec::new();
-        let mut current_spans = Vec::new();
+        let mut current_inlines = Vec::new();
 
         while let Some(token) = self.peek() {
             match token {
                 HtmlToken::Text(t) => {
-                    if !t.is_empty() && !t.chars().all(|c| c.is_whitespace() && c != ' ') {
-                        current_spans.push(Span { text: unescape_html(t), style: self.style_stack.clone() });
+                    if !t.is_empty() {
+                        current_inlines.push(Inline::Text(unescape_html(t)));
                     }
                     self.consume();
                 }
-                HtmlToken::OpenTag { name, href, class, is_spoiler } => {
+                HtmlToken::OpenTag { name, href: _, class: _, is_spoiler: _ } => {
                     let name = *name;
-                    let href = *href;
-                    let class = *class;
-                    let is_spoiler = *is_spoiler;
                     
                     match name {
                         "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "ul" | "ol" | "pre" => {
-                            if !current_spans.is_empty() {
-                                blocks.push(Block::Paragraph(std::mem::take(&mut current_spans)));
+                            if !current_inlines.is_empty() {
+                                blocks.push(Block::Paragraph(std::mem::take(&mut current_inlines)));
                             }
                         }
                         _ => {}
@@ -137,14 +146,14 @@ impl<'a> HtmlParser<'a> {
                     match name {
                         "p" => {
                             self.consume();
-                            let inner_spans = self.parse_inline_until_close(name);
-                            blocks.push(Block::Paragraph(inner_spans));
+                            let inner_inlines = self.parse_inline_until_close(name);
+                            blocks.push(Block::Paragraph(inner_inlines));
                         }
                         "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                             let level = name[1..].parse().unwrap_or(1);
                             self.consume();
-                            let inner_spans = self.parse_inline_until_close(name);
-                            blocks.push(Block::Heading(level, inner_spans));
+                            let inner_inlines = self.parse_inline_until_close(name);
+                            blocks.push(Block::Heading(level, inner_inlines));
                         }
                         "pre" => {
                             self.consume();
@@ -181,17 +190,34 @@ impl<'a> HtmlParser<'a> {
                             let items = self.parse_list_items(name);
                             blocks.push(Block::List(is_ordered, items));
                         }
-                        "b" | "strong" => { self.style_stack.bold = true; self.consume(); }
-                        "i" | "em" => { self.style_stack.italic = true; self.consume(); }
-                        "del" | "s" | "strike" => { self.style_stack.strikethrough = true; self.consume(); }
-                        "code" => { self.style_stack.code = true; self.consume(); }
-                        "a" => { self.style_stack.link = href.map(|s| s.to_string()); self.consume(); }
-                        "span" if is_spoiler => { self.style_stack.spoiler = true; self.consume(); }
-                        "br" => {
-                            current_spans.push(Span { text: "\n".to_string(), style: self.style_stack.clone() });
-                            self.consume();
+                        _ => {
+
+                            let inline_token = self.consume().unwrap().clone();
+                            if let HtmlToken::OpenTag { name, href, is_spoiler, .. } = inline_token {
+                                if name == "br" {
+                                    current_inlines.push(Inline::Text("\n".to_string()));
+                                } else {
+                                    let inner = self.parse_inline_until_close(name);
+                                    match name {
+                                        "b" | "strong" => current_inlines.push(Inline::Bold(inner)),
+                                        "i" | "em" => current_inlines.push(Inline::Italic(inner)),
+                                        "del" | "s" | "strike" => current_inlines.push(Inline::Strikethrough(inner)),
+                                        "code" => {
+                                            let mut code_str = String::new();
+                                            for i in inner {
+                                                if let Inline::Text(t) = i {
+                                                    code_str.push_str(&t);
+                                                }
+                                            }
+                                            current_inlines.push(Inline::Code(code_str));
+                                        }
+                                        "a" => current_inlines.push(Inline::Link { url: href.unwrap_or("").to_string(), content: inner }),
+                                        "span" if is_spoiler => current_inlines.push(Inline::Spoiler(inner)),
+                                        _ => current_inlines.extend(inner),
+                                    }
+                                }
+                            }
                         }
-                        _ => { self.consume(); }
                     }
                 }
                 HtmlToken::CloseTag { name } => {
@@ -200,38 +226,34 @@ impl<'a> HtmlParser<'a> {
                         self.consume();
                         break;
                     }
-                    
-                    match name {
-                        "b" | "strong" => { self.style_stack.bold = false; self.consume(); }
-                        "i" | "em" => { self.style_stack.italic = false; self.consume(); }
-                        "del" | "s" | "strike" => { self.style_stack.strikethrough = false; self.consume(); }
-                        "code" => { self.style_stack.code = false; self.consume(); }
-                        "a" => { self.style_stack.link = None; self.consume(); }
-                        "span" => { self.style_stack.spoiler = false; self.consume(); }
-                        _ => { self.consume(); }
-                    }
+                    // For unmatched inline close tags, we just consume and ignore.
+                    self.consume();
                 }
             }
         }
 
-        if !current_spans.is_empty() {
-            blocks.push(Block::Paragraph(std::mem::take(&mut current_spans)));
+        if !current_inlines.is_empty() {
+            blocks.push(Block::Paragraph(std::mem::take(&mut current_inlines)));
         }
 
         blocks
     }
 
-    fn parse_inline_until_close(&mut self, close_tag: &str) -> Vec<Span> {
-        let mut spans = Vec::new();
+    fn parse_inline_until_close(&mut self, close_tag: &str) -> Vec<Inline> {
+        let mut inlines = Vec::new();
         while let Some(token) = self.peek() {
             match token {
                 HtmlToken::CloseTag { name } if *name == close_tag => {
                     self.consume();
                     break;
                 }
+                HtmlToken::CloseTag { .. } => {
+                    // Unmatched close tag inside inline, just ignore
+                    self.consume();
+                }
                 HtmlToken::Text(t) => {
                     if !t.is_empty() {
-                        spans.push(Span { text: unescape_html(t), style: self.style_stack.clone() });
+                        inlines.push(Inline::Text(unescape_html(t)));
                     }
                     self.consume();
                 }
@@ -239,42 +261,46 @@ impl<'a> HtmlParser<'a> {
                     let name = *name;
                     let href = *href;
                     let is_spoiler = *is_spoiler;
+                    self.consume();
+                    
+                    if name == "br" {
+                        inlines.push(Inline::Text("\n".to_string()));
+                        continue;
+                    }
+                    
+                    let inner = self.parse_inline_until_close(name);
+                    
                     match name {
-                        "b" | "strong" => { self.style_stack.bold = true; }
-                        "i" | "em" => { self.style_stack.italic = true; }
-                        "del" | "s" | "strike" => { self.style_stack.strikethrough = true; }
-                        "code" => { self.style_stack.code = true; }
-                        "a" => { self.style_stack.link = href.map(|s| s.to_string()); }
-                        "span" if is_spoiler => { self.style_stack.spoiler = true; }
-                        "br" => { spans.push(Span { text: "\n".to_string(), style: self.style_stack.clone() }); }
-                        _ => {}
+                        "b" | "strong" => inlines.push(Inline::Bold(inner)),
+                        "i" | "em" => inlines.push(Inline::Italic(inner)),
+                        "del" | "s" | "strike" => inlines.push(Inline::Strikethrough(inner)),
+                        "code" => {
+                            let mut code_str = String::new();
+                            for i in inner {
+                                if let Inline::Text(t) = i {
+                                    code_str.push_str(&t);
+                                }
+                            }
+                            inlines.push(Inline::Code(code_str));
+                        }
+                        "a" => inlines.push(Inline::Link { url: href.unwrap_or("").to_string(), content: inner }),
+                        "span" if is_spoiler => inlines.push(Inline::Spoiler(inner)),
+                        _ => inlines.extend(inner),
                     }
-                    self.consume();
-                }
-                HtmlToken::CloseTag { name } => {
-                    match *name {
-                        "b" | "strong" => { self.style_stack.bold = false; }
-                        "i" | "em" => { self.style_stack.italic = false; }
-                        "del" | "s" | "strike" => { self.style_stack.strikethrough = false; }
-                        "code" => { self.style_stack.code = false; }
-                        "a" => { self.style_stack.link = None; }
-                        "span" => { self.style_stack.spoiler = false; }
-                        _ => {}
-                    }
-                    self.consume();
                 }
             }
         }
         
-        let mut merged: Vec<Span> = Vec::new();
-        for span in spans {
-            if let Some(last) = merged.last_mut() {
-                if last.style == span.style {
-                    last.text.push_str(&span.text);
+        let mut merged: Vec<Inline> = Vec::new();
+        for inline in inlines {
+            if let Inline::Text(ref t) = inline {
+                if t.is_empty() { continue; }
+                if let Some(Inline::Text(last_t)) = merged.last_mut() {
+                    last_t.push_str(t);
                     continue;
                 }
             }
-            merged.push(span);
+            merged.push(inline);
         }
         merged
     }
