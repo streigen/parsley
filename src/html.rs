@@ -206,8 +206,16 @@ impl<'a> HtmlParser<'a> {
 
                     if matches!(
                         name,
-                        "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "ul"
-                            | "ol" | "pre"
+                        "p" | "h1"
+                            | "h2"
+                            | "h3"
+                            | "h4"
+                            | "h5"
+                            | "h6"
+                            | "blockquote"
+                            | "ul"
+                            | "ol"
+                            | "pre"
                     ) && !current_inlines.is_empty()
                     {
                         blocks.push(Block::Paragraph(std::mem::take(&mut current_inlines)));

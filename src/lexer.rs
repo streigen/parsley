@@ -140,9 +140,7 @@ impl<'a> Lexer<'a> {
             }
 
             // Escape Sequences
-            if self.rest().starts_with('\\')
-                && self.rest().len() > 1
-            {
+            if self.rest().starts_with('\\') && self.rest().len() > 1 {
                 let next_byte = self.rest().as_bytes()[1];
                 // CommonMark only allows escaping ASCII punctuation characters.
                 if next_byte.is_ascii_punctuation() {
