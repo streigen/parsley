@@ -317,7 +317,7 @@ fn test_html_parsing() {
     let html = "<h1>Hello Parsley!</h1>\n<p>This is a <strong>bold</strong> and <del>strikethrough</del> test.</p>\n<ul><li><p>Item 1</p></li></ul>";
     let doc = parsley::Document::from_matrix_html(html);
 
-    assert_eq!(doc.blocks.len(), 5);
+    assert_eq!(doc.blocks.len(), 3);
 
     // H1
     if let Block::Heading(1, inlines) = &doc.blocks[0] {
@@ -326,16 +326,8 @@ fn test_html_parsing() {
         panic!("Expected Heading 1");
     }
 
-    // Newline 1
-    if let Block::Paragraph(inlines) = &doc.blocks[1] {
-        assert_eq!(inlines.len(), 1);
-        assert_eq!(inlines[0], Inline::Text("\n".to_string()));
-    } else {
-        panic!("Expected Paragraph (newline)");
-    }
-
     // Paragraph
-    if let Block::Paragraph(inlines) = &doc.blocks[2] {
+    if let Block::Paragraph(inlines) = &doc.blocks[1] {
         assert_eq!(inlines.len(), 5);
         assert_eq!(inlines[0], Inline::Text("This is a ".to_string()));
         assert_eq!(
@@ -352,16 +344,8 @@ fn test_html_parsing() {
         panic!("Expected Paragraph");
     }
 
-    // Newline 2
-    if let Block::Paragraph(inlines) = &doc.blocks[3] {
-        assert_eq!(inlines.len(), 1);
-        assert_eq!(inlines[0], Inline::Text("\n".to_string()));
-    } else {
-        panic!("Expected Paragraph (newline)");
-    }
-
     // List
-    if let Block::List(ordered, items) = &doc.blocks[4] {
+    if let Block::List(ordered, items) = &doc.blocks[2] {
         assert_eq!(*ordered, false);
         assert_eq!(items.len(), 1);
         if let Block::Paragraph(inlines) = &items[0].blocks[0] {

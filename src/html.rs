@@ -187,8 +187,12 @@ impl<'a> HtmlParser<'a> {
         while let Some(token) = self.peek() {
             match token {
                 HtmlToken::Text(t) => {
-                    if !t.is_empty() {
-                        current_inlines.push(Inline::Text(unescape_html(t)));
+                    let is_pure_whitespace = t.chars().all(|c| c.is_ascii_whitespace());
+                    if is_pure_whitespace && current_inlines.is_empty() {
+                        // Ignore inter-block formatting whitespace
+                    } else if !t.is_empty() {
+                        let cleaned = t.replace('\n', " ");
+                        current_inlines.push(Inline::Text(unescape_html(&cleaned)));
                     }
                     self.consume();
                 }
@@ -322,7 +326,8 @@ impl<'a> HtmlParser<'a> {
                 }
                 HtmlToken::Text(t) => {
                     if !t.is_empty() {
-                        inlines.push(Inline::Text(unescape_html(t)));
+                        let cleaned = t.replace('\n', " ");
+                        inlines.push(Inline::Text(unescape_html(&cleaned)));
                     }
                     self.consume();
                 }
