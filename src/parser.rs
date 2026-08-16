@@ -348,7 +348,7 @@ impl<'a> Parser<'a> {
                 Token::RightBracket => stack.push(ParseItem::Inline(Inline::Text(")".to_string()))),
 
                 Token::Text(text) => stack.push(ParseItem::Inline(Inline::Text(text.to_string()))),
-                
+
                 Token::ParagraphBreak | Token::CodeBlock { .. } => {
                     // These are handled by the outer block parser.
                 }

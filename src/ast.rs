@@ -1,6 +1,6 @@
+use crate::html::HtmlParser;
 use crate::lexer::Token;
 use crate::parser::Parser;
-use crate::html::HtmlParser;
 
 #[derive(Debug, PartialEq, Clone, Eq)]
 pub enum Inline {

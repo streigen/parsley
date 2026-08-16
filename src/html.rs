@@ -279,9 +279,8 @@ impl<'a> HtmlParser<'a> {
                                     current_inlines.push(Inline::Text("\n".to_string()));
                                 } else {
                                     let inner = self.parse_inline_until_close(name, 0);
-                                    current_inlines.extend(html_tag_to_inlines(
-                                        name, href, is_spoiler, inner,
-                                    ));
+                                    current_inlines
+                                        .extend(html_tag_to_inlines(name, href, is_spoiler, inner));
                                 }
                             }
                         }
