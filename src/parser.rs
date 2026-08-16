@@ -155,7 +155,7 @@ impl<'a> Parser<'a> {
 
                 if let Some(Block::List(ordered, items)) = blocks.last_mut() {
                     if *ordered == is_ordered {
-                        items.push(item);
+                        Self::insert_list_item(items, item, is_ordered);
                         continue;
                     }
                 }
@@ -201,6 +201,22 @@ impl<'a> Parser<'a> {
         }
 
         Document { blocks }
+    }
+
+    fn insert_list_item(items: &mut Vec<ListItem>, new_item: ListItem, is_ordered: bool) {
+        if let Some(last_item) = items.last_mut() {
+            if new_item.indent > last_item.indent {
+                if let Some(Block::List(last_ordered, child_items)) = last_item.blocks.last_mut() {
+                    if *last_ordered == is_ordered {
+                        Self::insert_list_item(child_items, new_item, is_ordered);
+                        return;
+                    }
+                }
+                last_item.blocks.push(Block::List(is_ordered, vec![new_item]));
+                return;
+            }
+        }
+        items.push(new_item);
     }
 
     // Helper to unclutter earlier fn by parsing inline tokens
@@ -260,13 +276,23 @@ impl<'a> Parser<'a> {
                             let mut j = i + 2;
                             let mut url = String::new();
                             let mut found_close = false;
+                            let mut paren_depth = 0;
                             
                             while j < tokens.len() {
-                                if tokens[j] == Token::RightBracket {
-                                    found_close = true;
-                                    break;
+                                if tokens[j] == Token::LeftBracket {
+                                    paren_depth += 1;
+                                    url.push_str(tokens[j].as_str());
+                                } else if tokens[j] == Token::RightBracket {
+                                    if paren_depth == 0 {
+                                        found_close = true;
+                                        break;
+                                    } else {
+                                        paren_depth -= 1;
+                                        url.push_str(tokens[j].as_str());
+                                    }
+                                } else {
+                                    url.push_str(tokens[j].as_str());
                                 }
-                                url.push_str(tokens[j].as_str());
                                 j += 1;
                             }
                             

@@ -225,3 +225,73 @@ fn parse(input: &str) -> Document {
             panic!("Expected paragraph");
         }
     }
+
+    #[test]
+    fn test_link_with_parentheses() {
+        let doc = parse("Check out [Wiki](https://en.wikipedia.org/wiki/PC_(disambiguation))!");
+        
+        if let Block::Paragraph(spans) = &doc.blocks[0] {
+            assert_eq!(spans.len(), 3);
+            assert_eq!(spans[0].text, "Check out ");
+            assert_eq!(spans[1].text, "Wiki");
+            assert_eq!(spans[1].style.link, Some("https://en.wikipedia.org/wiki/PC_(disambiguation)".to_string()));
+            assert_eq!(spans[2].text, "!");
+        } else {
+            panic!("Expected paragraph");
+        }
+    }
+
+    #[test]
+    fn test_nested_list_ast() {
+        let doc = parse("- First\n  - Second\n    - Third\n  - Fourth\n- Fifth");
+        
+        // Root block should be a List with two items: First and Fifth
+        if let Block::List(ordered, items) = &doc.blocks[0] {
+            assert_eq!(*ordered, false);
+            assert_eq!(items.len(), 2);
+            
+            // "First" item (indent 0)
+            assert_eq!(items[0].indent, 0);
+            if let Block::Paragraph(spans) = &items[0].blocks[0] {
+                assert_eq!(spans[0].text, "First");
+            }
+            
+            // Nested list under "First"
+            if let Block::List(_, nested_items) = &items[0].blocks[1] {
+                assert_eq!(nested_items.len(), 2);
+                
+                // "Second" item (indent 2)
+                assert_eq!(nested_items[0].indent, 2);
+                if let Block::Paragraph(spans) = &nested_items[0].blocks[0] {
+                    assert_eq!(spans[0].text, "Second");
+                }
+                
+                // Deeply nested list under "Second"
+                if let Block::List(_, deeply_nested) = &nested_items[0].blocks[1] {
+                    assert_eq!(deeply_nested.len(), 1);
+                    assert_eq!(deeply_nested[0].indent, 4);
+                    if let Block::Paragraph(spans) = &deeply_nested[0].blocks[0] {
+                        assert_eq!(spans[0].text, "Third");
+                    }
+                } else {
+                    panic!("Expected deeply nested list");
+                }
+                
+                // "Fourth" item (indent 2)
+                assert_eq!(nested_items[1].indent, 2);
+                if let Block::Paragraph(spans) = &nested_items[1].blocks[0] {
+                    assert_eq!(spans[0].text, "Fourth");
+                }
+            } else {
+                panic!("Expected nested list");
+            }
+            
+            // "Fifth" item (indent 0)
+            assert_eq!(items[1].indent, 0);
+            if let Block::Paragraph(spans) = &items[1].blocks[0] {
+                assert_eq!(spans[0].text, "Fifth");
+            }
+        } else {
+            panic!("Expected List");
+        }
+    }
