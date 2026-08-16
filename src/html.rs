@@ -1,4 +1,4 @@
-use crate::parser::{Block, Document, Inline, ListItem};
+use crate::ast::{Block, Document, Inline, ListItem};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum HtmlToken<'a> {
@@ -107,12 +107,48 @@ fn tokenize_html(mut input: &str) -> Vec<HtmlToken> {
 }
 
 fn unescape_html(s: &str) -> String {
-    // "&amp;lt;" should become "&lt;", not "<".
+    // IMPORTANT: &amp; must be replaced LAST to prevent double-unescaping.
+    // e.g. "&amp;lt;" should become "&lt;", not "<".
     s.replace("&lt;", "<")
         .replace("&gt;", ">")
         .replace("&quot;", "\"")
         .replace("&#x27;", "'")
         .replace("&amp;", "&")
+}
+
+fn html_tag_to_inlines(
+    name: &str,
+    href: Option<&str>,
+    is_spoiler: bool,
+    inner: Vec<Inline>,
+) -> Vec<Inline> {
+    match name {
+        "b" | "strong" => vec![Inline::Bold(inner)],
+        "i" | "em" => vec![Inline::Italic(inner)],
+        "del" | "s" | "strike" => vec![Inline::Strikethrough(inner)],
+        "code" => {
+            let mut code_str = String::new();
+            for i in inner {
+                if let Inline::Text(t) = i {
+                    code_str.push_str(&t);
+                }
+            }
+            vec![Inline::Code(code_str)]
+        }
+        "a" => {
+            let url = href.unwrap_or("").to_string();
+            if crate::emitters::is_safe_url(&url) {
+                vec![Inline::Link {
+                    url,
+                    content: inner,
+                }]
+            } else {
+                inner
+            }
+        }
+        "span" if is_spoiler => vec![Inline::Spoiler(inner)],
+        _ => inner,
+    }
 }
 
 pub struct HtmlParser<'a> {
@@ -243,37 +279,9 @@ impl<'a> HtmlParser<'a> {
                                     current_inlines.push(Inline::Text("\n".to_string()));
                                 } else {
                                     let inner = self.parse_inline_until_close(name, 0);
-                                    match name {
-                                        "b" | "strong" => current_inlines.push(Inline::Bold(inner)),
-                                        "i" | "em" => current_inlines.push(Inline::Italic(inner)),
-                                        "del" | "s" | "strike" => {
-                                            current_inlines.push(Inline::Strikethrough(inner))
-                                        }
-                                        "code" => {
-                                            let mut code_str = String::new();
-                                            for i in inner {
-                                                if let Inline::Text(t) = i {
-                                                    code_str.push_str(&t);
-                                                }
-                                            }
-                                            current_inlines.push(Inline::Code(code_str));
-                                        }
-                                        "a" => {
-                                            let url = href.unwrap_or("").to_string();
-                                            if crate::parser::is_safe_url(&url) {
-                                                current_inlines.push(Inline::Link {
-                                                    url,
-                                                    content: inner,
-                                                })
-                                            } else {
-                                                current_inlines.extend(inner)
-                                            }
-                                        }
-                                        "span" if is_spoiler => {
-                                            current_inlines.push(Inline::Spoiler(inner))
-                                        }
-                                        _ => current_inlines.extend(inner),
-                                    }
+                                    current_inlines.extend(html_tag_to_inlines(
+                                        name, href, is_spoiler, inner,
+                                    ));
                                 }
                             }
                         }
@@ -337,34 +345,7 @@ impl<'a> HtmlParser<'a> {
                     }
 
                     let inner = self.parse_inline_until_close(name, depth + 1);
-
-                    match name {
-                        "b" | "strong" => inlines.push(Inline::Bold(inner)),
-                        "i" | "em" => inlines.push(Inline::Italic(inner)),
-                        "del" | "s" | "strike" => inlines.push(Inline::Strikethrough(inner)),
-                        "code" => {
-                            let mut code_str = String::new();
-                            for i in inner {
-                                if let Inline::Text(t) = i {
-                                    code_str.push_str(&t);
-                                }
-                            }
-                            inlines.push(Inline::Code(code_str));
-                        }
-                        "a" => {
-                            let url = href.unwrap_or("").to_string();
-                            if crate::parser::is_safe_url(&url) {
-                                inlines.push(Inline::Link {
-                                    url,
-                                    content: inner,
-                                })
-                            } else {
-                                inlines.extend(inner)
-                            }
-                        }
-                        "span" if is_spoiler => inlines.push(Inline::Spoiler(inner)),
-                        _ => inlines.extend(inner),
-                    }
+                    inlines.extend(html_tag_to_inlines(name, href, is_spoiler, inner));
                 }
             }
         }
