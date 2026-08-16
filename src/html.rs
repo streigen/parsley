@@ -19,6 +19,9 @@ fn extract_attr<'a>(attrs: &'a str, name: &str) -> Option<&'a str> {
 
     while let Some(start) = current.find(name) {
         let after_name = start + name.len();
+        // Check that the char before is whitespace/start AND the match is followed immediately by =.
+        // This is already correct IF the attribute names we search for are never prefixes of
+        // other HTML attributes (which holds for "href" and "class").
         if (start == 0 || current.as_bytes()[start - 1].is_ascii_whitespace())
             && current[after_name..].starts_with('=')
         {
@@ -104,11 +107,12 @@ fn tokenize_html(mut input: &str) -> Vec<HtmlToken> {
 }
 
 fn unescape_html(s: &str) -> String {
+    // "&amp;lt;" should become "&lt;", not "<".
     s.replace("&lt;", "<")
         .replace("&gt;", ">")
-        .replace("&amp;", "&")
         .replace("&quot;", "\"")
         .replace("&#x27;", "'")
+        .replace("&amp;", "&")
 }
 
 pub struct HtmlParser<'a> {
@@ -173,13 +177,13 @@ impl<'a> HtmlParser<'a> {
                     match name {
                         "p" => {
                             self.consume();
-                            let inner_inlines = self.parse_inline_until_close(name);
+                            let inner_inlines = self.parse_inline_until_close(name, 0);
                             blocks.push(Block::Paragraph(inner_inlines));
                         }
                         "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
                             let level = name[1..].parse().unwrap_or(1);
                             self.consume();
-                            let inner_inlines = self.parse_inline_until_close(name);
+                            let inner_inlines = self.parse_inline_until_close(name, 0);
                             blocks.push(Block::Heading(level, inner_inlines));
                         }
                         "pre" => {
@@ -238,7 +242,7 @@ impl<'a> HtmlParser<'a> {
                                 if name == "br" {
                                     current_inlines.push(Inline::Text("\n".to_string()));
                                 } else {
-                                    let inner = self.parse_inline_until_close(name);
+                                    let inner = self.parse_inline_until_close(name, 0);
                                     match name {
                                         "b" | "strong" => current_inlines.push(Inline::Bold(inner)),
                                         "i" | "em" => current_inlines.push(Inline::Italic(inner)),
@@ -254,10 +258,17 @@ impl<'a> HtmlParser<'a> {
                                             }
                                             current_inlines.push(Inline::Code(code_str));
                                         }
-                                        "a" => current_inlines.push(Inline::Link {
-                                            url: href.unwrap_or("").to_string(),
-                                            content: inner,
-                                        }),
+                                        "a" => {
+                                            let url = href.unwrap_or("").to_string();
+                                            if crate::parser::is_safe_url(&url) {
+                                                current_inlines.push(Inline::Link {
+                                                    url,
+                                                    content: inner,
+                                                })
+                                            } else {
+                                                current_inlines.extend(inner)
+                                            }
+                                        }
                                         "span" if is_spoiler => {
                                             current_inlines.push(Inline::Spoiler(inner))
                                         }
@@ -287,7 +298,11 @@ impl<'a> HtmlParser<'a> {
         blocks
     }
 
-    fn parse_inline_until_close(&mut self, close_tag: &str) -> Vec<Inline> {
+    fn parse_inline_until_close(&mut self, close_tag: &str, depth: usize) -> Vec<Inline> {
+        if depth > 64 {
+            // Bail out to prevent stack overflow
+            return Vec::new();
+        }
         let mut inlines = Vec::new();
         while let Some(token) = self.peek() {
             match token {
@@ -321,7 +336,7 @@ impl<'a> HtmlParser<'a> {
                         continue;
                     }
 
-                    let inner = self.parse_inline_until_close(name);
+                    let inner = self.parse_inline_until_close(name, depth + 1);
 
                     match name {
                         "b" | "strong" => inlines.push(Inline::Bold(inner)),
@@ -336,10 +351,17 @@ impl<'a> HtmlParser<'a> {
                             }
                             inlines.push(Inline::Code(code_str));
                         }
-                        "a" => inlines.push(Inline::Link {
-                            url: href.unwrap_or("").to_string(),
-                            content: inner,
-                        }),
+                        "a" => {
+                            let url = href.unwrap_or("").to_string();
+                            if crate::parser::is_safe_url(&url) {
+                                inlines.push(Inline::Link {
+                                    url,
+                                    content: inner,
+                                })
+                            } else {
+                                inlines.extend(inner)
+                            }
+                        }
                         "span" if is_spoiler => inlines.push(Inline::Spoiler(inner)),
                         _ => inlines.extend(inner),
                     }

@@ -293,6 +293,17 @@ fn escape_html(s: &str) -> String {
         .replace("'", "&#x27;")
 }
 
+pub fn is_safe_url(url: &str) -> bool {
+    if url.bytes().any(|b| b < 0x20) {
+        return false;
+    }
+    let lower_url = url.to_lowercase();
+    lower_url.starts_with("http://")
+        || lower_url.starts_with("https://")
+        || lower_url.starts_with("mxc://")
+        || lower_url.starts_with("mailto:")
+}
+
 impl Inline {
     pub fn to_matrix_html(&self) -> String {
         match self {
@@ -318,12 +329,7 @@ impl Inline {
             }
             Inline::Link { url, content } => {
                 let inner: String = content.iter().map(|i| i.to_matrix_html()).collect();
-                let lower_url = url.to_lowercase();
-                if lower_url.starts_with("http://")
-                    || lower_url.starts_with("https://")
-                    || lower_url.starts_with("mxc://")
-                    || lower_url.starts_with("mailto:")
-                {
+                if is_safe_url(url) {
                     format!("<a href=\"{}\">{}</a>", escape_html(url), inner)
                 } else {
                     inner
@@ -721,6 +727,13 @@ impl<'a> Parser<'a> {
     }
 
     fn optimize_inlines(inlines: Vec<Inline>) -> Vec<Inline> {
+        Self::optimize_inlines_depth(inlines, 0)
+    }
+
+    fn optimize_inlines_depth(inlines: Vec<Inline>, depth: usize) -> Vec<Inline> {
+        if depth > 64 {
+            return inlines;
+        }
         let mut merged: Vec<Inline> = Vec::new();
         for mut inline in inlines {
             match &mut inline {
@@ -728,10 +741,10 @@ impl<'a> Parser<'a> {
                 | Inline::Italic(inner)
                 | Inline::Strikethrough(inner)
                 | Inline::Spoiler(inner) => {
-                    *inner = Self::optimize_inlines(std::mem::take(inner));
+                    *inner = Self::optimize_inlines_depth(std::mem::take(inner), depth + 1);
                 }
                 Inline::Link { content, .. } => {
-                    *content = Self::optimize_inlines(std::mem::take(content));
+                    *content = Self::optimize_inlines_depth(std::mem::take(content), depth + 1);
                 }
                 _ => {}
             }
