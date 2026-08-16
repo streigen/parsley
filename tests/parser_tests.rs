@@ -295,3 +295,72 @@ fn parse(input: &str) -> Document {
             panic!("Expected List");
         }
     }
+
+    #[test]
+    fn test_html_emission() {
+        let markdown = r#"# Hello Parsley!
+
+This is a **bold** and *italic* and ~~strikethrough~~ test.
+
+- Item 1
+  - Nested
+- Item 2
+
+> Blockquote time
+> Yes
+
+```rust
+fn main() {}
+```"#;
+
+        let doc = parsley::Document::from_markdown(markdown);
+        let html = doc.to_matrix_html();
+        
+        let expected_html = "<h1>Hello Parsley!</h1>\n<p>This is a <strong>bold</strong> and <em>italic</em> and <del>strikethrough</del> test.</p>\n<ul>\n<li><p>Item 1</p>\n<ul>\n<li><p>Nested</p>\n</li>\n</ul>\n</li>\n<li><p>Item 2</p>\n</li>\n</ul>\n<blockquote>\n<p>Blockquote time</p>\n<p>Yes</p>\n</blockquote>\n<pre><code class=\"language-rust\">fn main() {}\n</code></pre>\n";
+        
+        assert_eq!(html, expected_html);
+
+        let plaintext = doc.to_plaintext();
+        let expected_plaintext = "# Hello Parsley!\nThis is a bold and italic and strikethrough test.\n- Item 1\n  - Nested\n- Item 2\n> Blockquote time\n> Yes\n```rust\nfn main() {}\n```";
+        assert_eq!(plaintext, expected_plaintext);
+    }
+
+    #[test]
+    fn test_html_parsing() {
+        let html = "<h1>Hello Parsley!</h1>\n<p>This is a <strong>bold</strong> and <del>strikethrough</del> test.</p>\n<ul><li><p>Item 1</p></li></ul>";
+        let doc = parsley::Document::from_matrix_html(html);
+        
+        assert_eq!(doc.blocks.len(), 3);
+        
+        // H1
+        if let Block::Heading(1, spans) = &doc.blocks[0] {
+            assert_eq!(spans[0].text, "Hello Parsley!");
+        } else {
+            panic!("Expected Heading 1");
+        }
+        
+        // Paragraph
+        if let Block::Paragraph(spans) = &doc.blocks[1] {
+            assert_eq!(spans.len(), 5);
+            assert_eq!(spans[0].text, "This is a ");
+            assert_eq!(spans[1].text, "bold");
+            assert_eq!(spans[1].style.bold, true);
+            assert_eq!(spans[2].text, " and ");
+            assert_eq!(spans[3].text, "strikethrough");
+            assert_eq!(spans[3].style.strikethrough, true);
+            assert_eq!(spans[4].text, " test.");
+        } else {
+            panic!("Expected Paragraph");
+        }
+        
+        // List
+        if let Block::List(ordered, items) = &doc.blocks[2] {
+            assert_eq!(*ordered, false);
+            assert_eq!(items.len(), 1);
+            if let Block::Paragraph(spans) = &items[0].blocks[0] {
+                assert_eq!(spans[0].text, "Item 1");
+            }
+        } else {
+            panic!("Expected List");
+        }
+    }

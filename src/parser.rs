@@ -52,6 +52,139 @@ pub struct Document {
     pub blocks: Vec<Block>,
 }
 
+impl Document {
+    pub fn from_markdown(text: &str) -> Self {
+        let mut lexer = crate::lexer::Lexer::new(text);
+        let tokens = lexer.tokenize();
+        let mut parser = Parser::new(tokens);
+        parser.parse()
+    }
+
+    pub fn to_matrix_html(&self) -> String {
+        let mut out = String::new();
+        for block in &self.blocks {
+            out.push_str(&block.to_matrix_html());
+        }
+        out
+    }
+
+    pub fn to_plaintext(&self) -> String {
+        let mut out = String::new();
+        for (i, block) in self.blocks.iter().enumerate() {
+            if i > 0 {
+                out.push('\n');
+            }
+            out.push_str(&block.to_plaintext());
+        }
+        out
+    }
+
+    pub fn from_matrix_html(html: &str) -> Self {
+        let mut html_parser = crate::html::HtmlParser::new(html);
+        html_parser.parse()
+    }
+}
+
+impl Block {
+    pub fn to_matrix_html(&self) -> String {
+        match self {
+            Block::Paragraph(spans) => {
+                let inner: String = spans.iter().map(|s| s.to_matrix_html()).collect();
+                format!("<p>{}</p>\n", inner)
+            }
+            Block::Heading(level, spans) => {
+                let inner: String = spans.iter().map(|s| s.to_matrix_html()).collect();
+                format!("<h{}>{}</h{}>\n", level, inner, level)
+            }
+            Block::CodeBlock { language, code } => {
+                let escaped = code.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;");
+                if language.is_empty() {
+                    format!("<pre><code>{}</code></pre>\n", escaped)
+                } else {
+                    let safe_lang = language.replace("\"", "&quot;");
+                    format!("<pre><code class=\"language-{}\">{}</code></pre>\n", safe_lang, escaped)
+                }
+            }
+            Block::Blockquote(blocks) => {
+                let inner: String = blocks.iter().map(|b| b.to_matrix_html()).collect();
+                format!("<blockquote>\n{}</blockquote>\n", inner)
+            }
+            Block::List(ordered, items) => {
+                let tag = if *ordered { "ol" } else { "ul" };
+                let inner: String = items.iter().map(|item| {
+                    let item_inner: String = item.blocks.iter().map(|b| b.to_matrix_html()).collect();
+                    format!("<li>{}</li>\n", item_inner)
+                }).collect();
+                format!("<{}>\n{}</{}>\n", tag, inner, tag)
+            }
+        }
+    }
+
+    pub fn to_plaintext(&self) -> String {
+        match self {
+            Block::Paragraph(spans) => spans.iter().map(|s| s.to_plaintext()).collect(),
+            Block::Heading(level, spans) => {
+                let inner: String = spans.iter().map(|s| s.to_plaintext()).collect();
+                let prefix = "#".repeat(*level as usize);
+                format!("{} {}", prefix, inner)
+            }
+            Block::CodeBlock { language, code } => {
+                if language.is_empty() {
+                    format!("```\n{}\n```", code.trim_end())
+                } else {
+                    format!("```{}\n{}\n```", language, code.trim_end())
+                }
+            }
+            Block::Blockquote(blocks) => {
+                let inner = blocks.iter().map(|b| b.to_plaintext()).collect::<Vec<_>>().join("\n");
+                inner.lines().map(|line| format!("> {}", line)).collect::<Vec<_>>().join("\n")
+            }
+            Block::List(ordered, items) => {
+                items.iter().enumerate().map(|(i, item)| {
+                    let indent_spaces = " ".repeat(item.indent);
+                    let marker = if *ordered { format!("{}.", i + 1) } else { "-".to_string() };
+                    let item_inner = item.blocks.iter().map(|b| b.to_plaintext()).collect::<Vec<_>>().join("\n");
+                    
+                    let mut lines = item_inner.lines();
+                    let first = lines.next().unwrap_or("");
+                    let mut out = format!("{}{} {}", indent_spaces, marker, first);
+                    for line in lines {
+                        // The child list items are already absolutely indented.
+                        // We only want to extra-indent lines that belong to this item's immediate paragraphs.
+                        // But since we can't easily tell, the safest fallback for Matrix plaintext is to just output the line.
+                        out.push_str(&format!("\n{}", line));
+                    }
+                    out
+                }).collect::<Vec<_>>().join("\n")
+            }
+        }
+    }
+}
+
+impl Span {
+    pub fn to_matrix_html(&self) -> String {
+        let mut html = String::new();
+        let escaped_text = self.text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", "<br />");
+        html.push_str(&escaped_text);
+
+        if self.style.bold { html = format!("<strong>{}</strong>", html); }
+        if self.style.italic { html = format!("<em>{}</em>", html); }
+        if self.style.strikethrough { html = format!("<del>{}</del>", html); }
+        if self.style.code { html = format!("<code>{}</code>", html); }
+        if self.style.spoiler { html = format!("<span data-mx-spoiler>{}</span>", html); }
+        if let Some(url) = &self.style.link {
+            let safe_url = url.replace("\"", "&quot;");
+            html = format!("<a href=\"{}\">{}</a>", safe_url, html);
+        }
+
+        html
+    }
+
+    pub fn to_plaintext(&self) -> String {
+        self.text.clone()
+    }
+}
+
 pub struct Parser<'a> {
     tokens: Vec<Token<'a>>,
     cursor: usize,
